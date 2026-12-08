@@ -8,10 +8,9 @@
   - An assignment tracker with reminders.
   - PDF and presentation controllers, with a presentation timer.
   - Research links, and an integration manager that shows what's available on this Mac.
-- **Capture:** shows a USB HDMI capture card on the Mac and shares it live with iPhone and iPad over Wi-Fi.
 
 ### Removed
-- CapPS deck controls.
+- Capture (capture-card viewing) and the CapPS deck controls, both unreleased.
 
 ## 0.1.2
 - Home Screen apps on iPhone and iPad reload themselves when the Mac updates.

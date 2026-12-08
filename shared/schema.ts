@@ -113,17 +113,6 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('ping'), t: z.number().optional() }),
   /** Asks the Mac app to show its update prompt; the update is confirmed on the Mac. */
   z.object({ type: z.literal('request-update') }),
-  // Live capture (WebRTC). The Mac shares; devices watch. The server only relays signaling.
-  z.object({ type: z.literal('capture-share'), on: z.boolean(), label: z.string().max(100).optional() }),
-  z.object({ type: z.literal('capture-watch'), on: z.boolean() }),
-  z.object({
-    type: z.literal('rtc'),
-    to: z.string().max(64),
-    data: z.union([
-      z.object({ sdp: z.object({ type: z.enum(['offer', 'answer']), sdp: z.string().max(12_000) }) }),
-      z.object({ candidate: z.object({ candidate: z.string().max(1000), sdpMid: z.string().max(64).nullable().optional(), sdpMLineIndex: z.number().int().min(0).max(64).nullable().optional() }).nullable() }),
-    ]),
-  }),
 ]);
 export type ClientMessage = z.infer<typeof ClientMessageSchema>;
 
@@ -205,11 +194,6 @@ export type ServerMessage =
   | { type: 'hello'; role: Role; version: string; update: string | null }
   /** A newer KDEKO the Mac app found, or null. */
   | { type: 'update'; available: string | null }
-  /** Whether the Mac is sharing a capture source right now. */
-  | { type: 'capture-state'; live: boolean; label: string | null }
-  /** To the sharing Mac: a device wants to watch (or stopped). */
-  | { type: 'capture-viewer'; viewer: string; on: boolean }
-  | { type: 'rtc'; from: string; data: unknown }
   | {
       type: 'result';
       runId: string;

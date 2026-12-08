@@ -89,11 +89,6 @@ An optional study workspace with academic profiles (General, Medical, Computer S
 
 It's all stored locally and works offline. See [docs/STUDENT_MODE.md](docs/STUDENT_MODE.md) for setup, permissions, the architecture, and what is planned (Anki, OSCE stations, IDE, Git and more).
 
-## Capture (PS5 and other HDMI sources)
-
-- **Capture** shows a USB HDMI capture card (macOS lists it as a camera) in the Mac app, and **Share to devices** streams it live to KDEKO on iPhone and iPad over Wi-Fi with WebRTC. Video goes peer-to-peer from the Mac to each device and never leaves the network; KDEKO's server only relays the connection setup. Expect roughly 0.1–0.2 s of delay: good for watching, but play competitively on the Mac itself.
-- Choose 720p60, 1080p60 or 1080p30, and optionally the card's HDMI sound. On the device: tap to unmute, full screen.
-
 ## Not built yet (PRD phase 5)
 
 Local HTTPS, Windows/Linux, plugin SDK, OBS and home automation integrations.

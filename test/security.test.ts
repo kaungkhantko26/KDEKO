@@ -341,58 +341,6 @@ test('buttons marked "ask before running" need explicit confirmation', async () 
   await api('/api/profiles/sec-test', { method: 'DELETE' });
 });
 
-test('live capture: only the Mac shares, and signaling only flows between the sharer and watching devices', async () => {
-  const collect = (s: ReturnType<typeof socket>) => {
-    const got: any[] = [];
-    s.ws.on('message', (d) => got.push(JSON.parse(String(d))));
-    return got;
-  };
-  const pause = () => new Promise((r) => setTimeout(r, 250));
-  const host = socket(HOST);
-  const dev = socket(LAN, { cookie: deviceCookie });
-  assert.ok((await host.opened) && (await dev.opened));
-  const hostGot = collect(host);
-  const devGot = collect(dev);
-
-  // A device can't start sharing.
-  dev.ws.send(JSON.stringify({ type: 'capture-share', on: true, label: 'fake' }));
-  await pause();
-  assert.ok(!hostGot.some((m) => m.type === 'capture-state' && m.live), 'device must not be able to share');
-
-  // Signaling from a device that isn't watching, or to anyone but the sharer, goes nowhere.
-  const sdp = { sdp: { type: 'answer', sdp: 'v=0' } };
-  dev.ws.send(JSON.stringify({ type: 'rtc', to: 'host', data: sdp }));
-  host.ws.send(JSON.stringify({ type: 'capture-share', on: true, label: 'Test card' }));
-  await pause();
-  assert.ok(devGot.some((m) => m.type === 'capture-state' && m.live && m.label === 'Test card'));
-  assert.ok(!hostGot.some((m) => m.type === 'rtc'), 'nothing relayed before watching');
-
-  dev.ws.send(JSON.stringify({ type: 'capture-watch', on: true }));
-  await pause();
-  const viewer = hostGot.find((m) => m.type === 'capture-viewer' && m.on)?.viewer;
-  assert.ok(viewer, 'the sharer learns about the watching device');
-
-  dev.ws.send(JSON.stringify({ type: 'rtc', to: viewer, data: sdp })); // device to itself / another device: ignored
-  dev.ws.send(JSON.stringify({ type: 'rtc', to: 'host', data: sdp }));
-  host.ws.send(JSON.stringify({ type: 'rtc', to: 'not-a-client', data: sdp }));
-  host.ws.send(JSON.stringify({ type: 'rtc', to: viewer, data: { sdp: { type: 'offer', sdp: 'v=0' } } }));
-  await pause();
-  assert.deepEqual(hostGot.filter((m) => m.type === 'rtc').map((m) => m.from), [viewer], 'only the watcher reaches the sharer');
-  assert.deepEqual(devGot.filter((m) => m.type === 'rtc').map((m) => m.from), ['host'], 'only the sharer reaches the watcher');
-
-  // Oversized or malformed signaling is rejected by validation.
-  dev.ws.send(JSON.stringify({ type: 'rtc', to: 'host', data: { sdp: { type: 'offer', sdp: 'x'.repeat(13_000) } } }));
-  dev.ws.send(JSON.stringify({ type: 'rtc', to: 'host', data: { evil: true } }));
-  await pause();
-  assert.equal(hostGot.filter((m) => m.type === 'rtc').length, 1);
-
-  // When the sharer leaves, devices are told.
-  host.ws.close();
-  await pause();
-  assert.ok(devGot.some((m) => m.type === 'capture-state' && !m.live));
-  dev.ws.close();
-});
-
 test('revoking a device ends its session and live socket', async () => {
   const s = socket(LAN, { cookie: deviceCookie });
   assert.ok(await s.opened);
