@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.4
+- Playlists: browse Music playlists and their songs, and play one in order, shuffled or from a chosen song. Save Spotify playlist and album links and play them the same way.
+
 ## 0.1.3
 
 ### Added

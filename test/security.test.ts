@@ -341,6 +341,41 @@ test('buttons marked "ask before running" need explicit confirmation', async () 
   await api('/api/profiles/sec-test', { method: 'DELETE' });
 });
 
+test('playlists: ids and Spotify links are validated before reaching AppleScript', async () => {
+  const { spotifyUri } = await import('../server/src/music.ts');
+  assert.equal(spotifyUri('https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M?si=abc'), 'spotify:playlist:37i9dQZF1DXcBWIGoYBM5M');
+  assert.equal(spotifyUri('https://open.spotify.com/intl-de/album/4aawyAB9vmqN3uQ7FjRGTy'), 'spotify:album:4aawyAB9vmqN3uQ7FjRGTy');
+  assert.equal(spotifyUri('spotify:playlist:37i9dQZF1DXcBWIGoYBM5M'), 'spotify:playlist:37i9dQZF1DXcBWIGoYBM5M');
+  for (const bad of ['spotify:playlist:abc" & do shell script "id', 'https://evil.example/playlist/37i9dQZF1DXcBWIGoYBM5M', 'spotify:track:37i9dQZF1DXcBWIGoYBM5M', 'javascript:alert(1)']) {
+    assert.equal(spotifyUri(bad), null, bad);
+  }
+
+  // Unpaired clients get nothing.
+  assert.equal((await api('/api/music/Music/playlists', { host: LAN })).status, 401);
+  assert.equal((await api('/api/music/play', { host: LAN, body: { app: 'Music', playlist: '0123456789ABCDEF', shuffle: false } })).status, 401);
+
+  // Malformed ids never get as far as AppleScript.
+  const badIds = ['"); do shell script "id', '0123', 'ZZZZZZZZZZZZZZZZ', '0123456789ABCDEF0'];
+  for (const id of badIds) {
+    assert.equal((await asDevice(deviceCookie, '/api/music/play', { body: { app: 'Music', playlist: id, shuffle: true } })).status, 400, id);
+  }
+  assert.equal((await asDevice(deviceCookie, '/api/music/Music/playlists/' + encodeURIComponent('x" & quit') + '/tracks')).status, 400);
+  assert.equal((await asDevice(deviceCookie, '/api/music/play', { body: { app: 'Music', playlist: '0123456789ABCDEF', shuffle: false, track: 0 } })).status, 400);
+  assert.equal((await asDevice(deviceCookie, '/api/music/play', { body: { app: 'Winamp', playlist: 'x', shuffle: false } })).status, 400);
+
+  // Spotify links: saved normalized, bad ones refused, duplicates merged, removable.
+  assert.equal((await asDevice(deviceCookie, '/api/music/Spotify/playlists', { body: { link: 'https://evil.example/x', name: 'x' } })).status, 400);
+  const saved = await asDevice(deviceCookie, '/api/music/Spotify/playlists', { body: { link: 'https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M?si=1', name: 'Focus' } });
+  assert.equal(saved.status, 200);
+  assert.equal(saved.json.uri, 'spotify:playlist:37i9dQZF1DXcBWIGoYBM5M');
+  const again = await asDevice(deviceCookie, '/api/music/Spotify/playlists', { body: { link: 'spotify:playlist:37i9dQZF1DXcBWIGoYBM5M', name: 'Dup' } });
+  assert.equal(again.json.id, saved.json.id);
+  assert.equal((await asDevice(deviceCookie, '/api/music/Spotify/playlists')).json.playlists.length, 1);
+  assert.equal((await asDevice(deviceCookie, '/api/music/play', { body: { app: 'Spotify', playlist: 'unknown', shuffle: false } })).status, 502);
+  assert.equal((await asDevice(deviceCookie, `/api/music/Spotify/playlists/${saved.json.id}`, { method: 'DELETE' })).status, 200);
+  assert.equal((await asDevice(deviceCookie, `/api/music/Spotify/playlists/${saved.json.id}`, { method: 'DELETE' })).status, 404);
+});
+
 test('revoking a device ends its session and live socket', async () => {
   const s = socket(LAN, { cookie: deviceCookie });
   assert.ok(await s.opened);

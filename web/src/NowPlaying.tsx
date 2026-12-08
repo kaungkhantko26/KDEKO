@@ -1,8 +1,10 @@
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { Music, Pause, Pencil, Play, SkipBack, SkipForward } from 'lucide-react';
+import { ListMusic, Music, Pause, Pencil, Play, SkipBack, SkipForward } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { DeckButton } from '../../shared/schema.ts';
+import { PlaylistBrowser } from './Playlists.tsx';
 import { useStore } from './store.ts';
 import { AppIcon } from './ui.tsx';
 
@@ -19,6 +21,7 @@ export function NowPlayingTile({ b, editing, onEdit }: { b: DeckButton; editing:
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: b.id, disabled: !editing });
   const [, tick] = useState(0);
   const [artFailed, setArtFailed] = useState(false);
+  const [browsing, setBrowsing] = useState(false);
 
   useEffect(() => {
     watch(true);
@@ -88,6 +91,19 @@ export function NowPlayingTile({ b, editing, onEdit }: { b: DeckButton; editing:
         </div>
       </div>
 
+      {!editing && (
+        <button
+          type="button"
+          aria-label="Playlists"
+          title="Playlists"
+          onClick={() => setBrowsing(true)}
+          className="absolute top-1.5 right-1.5 flex h-8 w-8 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-fg active:bg-press"
+        >
+          <ListMusic size={16} />
+        </button>
+      )}
+      {/* Portal: the card's own layout (transforms, overflow) must not clip the window. */}
+      {browsing && createPortal(<PlaylistBrowser initialApp={np?.app} onClose={() => setBrowsing(false)} />, document.body)}
       {editing && (
         <button
           type="button"

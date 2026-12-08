@@ -29,6 +29,7 @@ import { cleanItem, findItem, reveal, scan, storageInfo } from './storage.ts';
 import { dataDir, devices, getSetting, log, profiles, recentLogs, setSetting } from './db.ts';
 import pkg from '../../package.json' with { type: 'json' };
 import { registerStudent, studentHello } from './student/routes.ts';
+import { addSpotifyPlaylist, MusicId, musicPlaylists, musicTracks, playMusic, playSpotify, removeSpotifyPlaylist, spotifyPlaylists } from './music.ts';
 import { allowedHostnames, findPort, hostnameOf, isPrivateAddress, lanAddresses, normalizeIp } from './net.ts';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -463,6 +464,61 @@ app.get('/api/nowplaying/artwork', { preHandler: requireAuth }, async (_req, rep
 });
 
 // ---------- Docker ----------
+// ---------- playlists ----------
+const musicError = (reply: FastifyReply, e: unknown) => reply.code(502).send({ error: (e as Error).message.split('\n')[0].slice(0, 300) });
+
+app.get('/api/music/Music/playlists', { preHandler: requireAuth }, async (_req, reply) => {
+  try {
+    return { playlists: await musicPlaylists() };
+  } catch (e) {
+    return musicError(reply, e);
+  }
+});
+app.get('/api/music/Music/playlists/:id/tracks', { preHandler: requireAuth }, async (req, reply) => {
+  const id = parse(MusicId, (req.params as { id: string }).id, reply);
+  if (!id) return;
+  try {
+    return { tracks: await musicTracks(id) };
+  } catch (e) {
+    return musicError(reply, e);
+  }
+});
+app.get('/api/music/Spotify/playlists', { preHandler: requireAuth }, async () => ({ playlists: spotifyPlaylists() }));
+app.post('/api/music/Spotify/playlists', { preHandler: requireAuth }, async (req, reply) => {
+  const body = parse(z.object({ link: z.string().max(500), name: z.string().max(80) }), req.body, reply);
+  if (!body) return;
+  try {
+    const p = addSpotifyPlaylist(body.link, body.name);
+    log('info', 'music', `Spotify playlist "${p.name}" saved by ${who(req.session)}`);
+    return p;
+  } catch (e) {
+    return reply.code(400).send({ error: (e as Error).message });
+  }
+});
+app.delete('/api/music/Spotify/playlists/:id', { preHandler: requireAuth }, async (req, reply) => {
+  if (!removeSpotifyPlaylist((req.params as { id: string }).id)) return reply.code(404).send({ error: 'Unknown playlist' });
+  return { ok: true };
+});
+app.post('/api/music/play', { preHandler: requireAuth }, async (req, reply) => {
+  const body = parse(
+    z.discriminatedUnion('app', [
+      z.object({ app: z.literal('Music'), playlist: MusicId, shuffle: z.boolean(), track: z.number().int().min(1).max(500).optional() }),
+      z.object({ app: z.literal('Spotify'), playlist: z.string().max(64), shuffle: z.boolean() }),
+    ]),
+    req.body,
+    reply,
+  );
+  if (!body) return;
+  if (!rateLimit(`music:${actor(req.session)}`, 20, 10_000)) return reply.code(429).send({ error: 'Too many requests' });
+  try {
+    if (body.app === 'Music') await playMusic(body.playlist, { shuffle: body.shuffle, track: body.track });
+    else await playSpotify(body.playlist, body.shuffle);
+    return { ok: true };
+  } catch (e) {
+    return musicError(reply, e);
+  }
+});
+
 app.get('/api/docker/containers', { preHandler: requireAuth }, async () => listContainers());
 app.post('/api/docker/containers/:name', { preHandler: requireHost }, async (req, reply) => {
   const name = parse(ContainerName, (req.params as { name: string }).name, reply);

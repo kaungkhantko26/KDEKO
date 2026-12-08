@@ -1,6 +1,6 @@
 {
   "name": "kdeko",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "private": true,
   "description": "Your device. Your control. A local-first control deck for macOS.",
   "type": "module",
