@@ -1,0 +1,141 @@
+@import 'tailwindcss';
+
+/* Minimal Notion-style theme. Light by default, dark follows the system unless overridden. */
+:root {
+  --bg: #ffffff;
+  --sidebar: #f7f7f5;
+  --card: #ffffff;
+  --fg: #37352f;
+  --muted: #787774;
+  --faint: #a5a29c;
+  --line: rgba(55, 53, 47, 0.09);
+  --line-strong: rgba(55, 53, 47, 0.16);
+  --hover: rgba(55, 53, 47, 0.06);
+  --press: rgba(55, 53, 47, 0.1);
+  --accent: #2383e2;
+  --accent-hover: #0077d4;
+  --popover: 0 0 0 1px rgba(15, 15, 15, 0.05), 0 3px 6px rgba(15, 15, 15, 0.1), 0 9px 24px rgba(15, 15, 15, 0.2);
+
+  --c-default-fg: #37352f; --c-default-bg: rgba(55, 53, 47, 0.06);
+  --c-gray-fg: #787774;    --c-gray-bg: #f1f1ef;
+  --c-brown-fg: #9f6b53;   --c-brown-bg: #f4eeee;
+  --c-orange-fg: #d9730d;  --c-orange-bg: #fbecdd;
+  --c-yellow-fg: #cb912f;  --c-yellow-bg: #fbf3db;
+  --c-green-fg: #448361;   --c-green-bg: #edf3ec;
+  --c-blue-fg: #337ea9;    --c-blue-bg: #e7f3f8;
+  --c-purple-fg: #9065b0;  --c-purple-bg: #f6f3f9;
+  --c-pink-fg: #c14c8a;    --c-pink-bg: #faf1f5;
+  --c-red-fg: #d44c47;     --c-red-bg: #fdebec;
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  --bg: #191919;
+  --sidebar: #202020;
+  --card: #202020;
+  --fg: rgba(255, 255, 255, 0.81);
+  --muted: rgba(255, 255, 255, 0.46);
+  --faint: rgba(255, 255, 255, 0.28);
+  --line: rgba(255, 255, 255, 0.094);
+  --line-strong: rgba(255, 255, 255, 0.14);
+  --hover: rgba(255, 255, 255, 0.055);
+  --press: rgba(255, 255, 255, 0.09);
+  --popover: 0 0 0 1px rgba(255, 255, 255, 0.094), 0 3px 6px rgba(0, 0, 0, 0.3), 0 9px 24px rgba(0, 0, 0, 0.5);
+
+  --c-default-fg: rgba(255, 255, 255, 0.81); --c-default-bg: rgba(255, 255, 255, 0.07);
+  --c-gray-fg: #9b9b9b;   --c-gray-bg: #2f2f2f;
+  --c-brown-fg: #ba856f;  --c-brown-bg: #4a3228;
+  --c-orange-fg: #c77d48; --c-orange-bg: #5c3b23;
+  --c-yellow-fg: #ca9849; --c-yellow-bg: #564328;
+  --c-green-fg: #529e72;  --c-green-bg: #243d30;
+  --c-blue-fg: #379ad3;   --c-blue-bg: #143a4e;
+  --c-purple-fg: #9d68d3; --c-purple-bg: #3c2d49;
+  --c-pink-fg: #d15796;   --c-pink-bg: #4e2c3c;
+  --c-red-fg: #df5452;    --c-red-bg: #522e2a;
+  color-scheme: dark;
+}
+
+@theme inline {
+  --font-sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Display', 'Segoe UI', Helvetica, 'Apple Color Emoji', Arial, sans-serif;
+  --font-mono: 'SFMono-Regular', Menlo, Consolas, monospace;
+  --color-bg: var(--bg);
+  --color-sidebar: var(--sidebar);
+  --color-card: var(--card);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-faint: var(--faint);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-hover: var(--hover);
+  --color-press: var(--press);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-danger: var(--c-red-fg);
+  --color-ok: var(--c-green-fg);
+  --shadow-popover: var(--popover);
+}
+
+:root {
+  --deck-max-cols: 8;
+}
+@media (max-width: 480px) and (orientation: portrait) {
+  :root {
+    --deck-max-cols: 3;
+  }
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+::selection {
+  background: rgba(35, 131, 226, 0.28);
+}
+:focus-visible {
+  outline: 2px solid rgba(35, 131, 226, 0.6);
+  outline-offset: 1px;
+}
+@layer base {
+  input,
+  textarea,
+  select {
+    font: inherit;
+    color: inherit;
+  }
+}
+
+@keyframes kd-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.kd-spin {
+  animation: kd-spin 0.8s linear infinite;
+}
+@keyframes kd-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+.kd-in {
+  animation: kd-in 0.14s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
