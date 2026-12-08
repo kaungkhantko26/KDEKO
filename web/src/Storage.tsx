@@ -11,6 +11,7 @@ const size = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 
 export function Storage() {
   const isHost = useStore((s) => s.session?.role === 'host');
   const notify = useStore((s) => s.notify);
+  const setView = useStore((s) => s.setView);
   const [info, setInfo] = useState<StorageInfo | null>(null);
   const [confirm, setConfirm] = useState<StorageItem | null>(null);
   const [cleaning, setCleaning] = useState<string | null>(null);
@@ -47,7 +48,13 @@ export function Storage() {
   return (
     <div className="mx-auto w-full max-w-[760px] px-4 pt-5 pb-24 sm:px-10 sm:pt-12">
       <h1 className="mb-1 text-[28px] font-bold sm:text-[36px]">Storage</h1>
-      <p className="mb-8 text-muted">Space on your Mac, and files that are safe to clean because apps recreate them.</p>
+      <p className="mb-8 text-muted">
+        Space on your Mac, and files that are safe to clean because apps recreate them. To free memory (RAM) instead, see{' '}
+        <button type="button" className="underline underline-offset-2 hover:text-fg" onClick={() => setView('apps')}>
+          Apps
+        </button>
+        .
+      </p>
 
       {info && info.total > 0 && (
         <div className="mb-2">

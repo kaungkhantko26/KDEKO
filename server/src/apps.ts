@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
-import type { NowPlaying, OpenApp, Player } from '../../shared/schema.ts';
+import type { MemoryInfo, NowPlaying, OpenApp, Player } from '../../shared/schema.ts';
 import { dataDir } from './db.ts';
 import { osa, q, run, swiftHelper } from './proc.ts';
 
@@ -103,8 +103,9 @@ export async function openApps(): Promise<OpenApp[] | null> {
   if (!bin) return null;
   const raw = JSON.parse((await run(bin, ['list'], { timeout: 8000 })).stdout) as RawOpenApp[];
   openAppPaths = raw.filter((a) => a.path).map((a) => ({ name: basename(a.path, '.app'), path: a.path }));
+  const memory = await memoryByApp(raw.map((a) => a.pid));
   return raw
-    .map((a) => ({ pid: a.pid, name: a.name, iconName: a.path ? basename(a.path, '.app') : a.name, bundleId: a.bundleId, active: a.active, hidden: a.hidden, launched: Math.round(a.launched * 1000) }))
+    .map((a) => ({ pid: a.pid, name: a.name, iconName: a.path ? basename(a.path, '.app') : a.name, bundleId: a.bundleId, active: a.active, hidden: a.hidden, launched: Math.round(a.launched * 1000), memory: memory.get(a.pid) ?? 0 }))
     .sort((a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
 }
 
@@ -124,6 +125,56 @@ export async function appCommand(pid: number, op: 'activate' | 'quit' | 'forcequ
     throw Object.assign(new Error(`${app.name} didn't respond.`), { status: 409 });
   }
   return app.name;
+}
+
+// ---------- memory ----------
+/**
+ * Memory of each app including its helper processes (browser tabs, Electron renderers), by summing
+ * the resident size of every process descended from the app's pid.
+ */
+async function memoryByApp(pids: number[]): Promise<Map<number, number>> {
+  const result = new Map<number, number>();
+  try {
+    const { stdout } = await run('ps', ['-axo', 'pid=,ppid=,rss='], { timeout: 5000 });
+    const children = new Map<number, number[]>();
+    const rss = new Map<number, number>();
+    for (const line of stdout.split('\n')) {
+      const [pid, ppid, kb] = line.trim().split(/\s+/).map(Number);
+      if (!pid) continue;
+      rss.set(pid, (kb || 0) * 1024);
+      if (!children.has(ppid)) children.set(ppid, []);
+      children.get(ppid)!.push(pid);
+    }
+    for (const root of pids) {
+      let total = 0;
+      const stack = [root];
+      const seen = new Set<number>();
+      while (stack.length) {
+        const p = stack.pop()!;
+        if (seen.has(p)) continue;
+        seen.add(p);
+        total += rss.get(p) ?? 0;
+        stack.push(...(children.get(p) ?? []));
+      }
+      result.set(root, total);
+    }
+  } catch {}
+  return result;
+}
+
+export async function memoryInfo(): Promise<MemoryInfo> {
+  const [sys, vm] = await Promise.all([
+    run('sysctl', ['-n', 'hw.memsize', 'kern.memorystatus_vm_pressure_level', 'vm.swapusage'], { timeout: 5000 }).then((r) => r.stdout),
+    run('vm_stat', [], { timeout: 5000 }).then((r) => r.stdout),
+  ]);
+  const [memsize, level, swap] = sys.trim().split('\n');
+  const page = Number(vm.match(/page size of (\d+)/)?.[1] ?? 16384);
+  const n = (label: string) => Number(vm.match(new RegExp(`${label}:\\s+(\\d+)`))?.[1] ?? 0);
+  const used = (n('Anonymous pages') - n('Pages purgeable') + n('Pages wired down') + n('Pages occupied by compressor')) * page;
+  const swapUsed = Number(swap?.match(/used = ([\d.]+)M/)?.[1] ?? 0) * 1024 * 1024;
+  // kern.memorystatus_vm_pressure_level: 1 normal, 2 warning, 4 critical.
+  const pressure = level === '4' ? 'critical' : level === '2' ? 'warning' : 'normal';
+  return { total: Number(memsize), used, swapUsed, pressure };
 }
 
 // ---------- Now Playing ----------

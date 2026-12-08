@@ -132,7 +132,25 @@ export type Stats = {
 export type AppInfo = { name: string };
 
 /** An app open in the Dock. `iconName` is its bundle name, for /api/apps/icon. */
-export type OpenApp = { pid: number; name: string; iconName: string; bundleId: string; active: boolean; hidden: boolean; launched: number };
+export type OpenApp = {
+  pid: number;
+  name: string;
+  iconName: string;
+  bundleId: string;
+  active: boolean;
+  hidden: boolean;
+  launched: number;
+  /** Resident memory of the app and its helper processes, in bytes (approximate; shared memory is counted per process). */
+  memory: number;
+};
+
+export type MemoryInfo = {
+  total: number;
+  /** App memory + wired + compressed, like Activity Monitor's "Memory Used". */
+  used: number;
+  swapUsed: number;
+  pressure: 'normal' | 'warning' | 'critical';
+};
 
 export type StorageItem = {
   id: string;

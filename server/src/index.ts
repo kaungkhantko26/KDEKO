@@ -24,7 +24,7 @@ import {
 } from '../../shared/schema.ts';
 import { claimRequest, createRequest, currentCode, decideRequest, pairWithCode, pendingRequests, rateLimit, resolveSession, rotateCode } from './auth.ts';
 import { docker, execute, listContainers } from './actions.ts';
-import { appCommand, appIcon, artwork, installedApps, nowPlaying, openApps, playerControl } from './apps.ts';
+import { appCommand, appIcon, artwork, installedApps, memoryInfo, nowPlaying, openApps, playerControl } from './apps.ts';
 import { cleanItem, findItem, reveal, scan, storageInfo } from './storage.ts';
 import { dataDir, devices, getSetting, log, profiles, recentLogs, setSetting } from './db.ts';
 import pkg from '../../package.json' with { type: 'json' };
@@ -387,8 +387,8 @@ app.get('/api/apps/icon/:name', { preHandler: requireAuth }, async (req, reply) 
 const httpError = (reply: FastifyReply, e: unknown) => reply.code((e as { status?: number }).status ?? 500).send({ error: (e as Error).message });
 
 app.get('/api/open-apps', { preHandler: requireAuth }, async () => {
-  const apps = await openApps().catch(() => null);
-  return { available: apps !== null, apps: apps ?? [] };
+  const [apps, memory] = await Promise.all([openApps().catch(() => null), memoryInfo().catch(() => null)]);
+  return { available: apps !== null, apps: apps ?? [], memory };
 });
 app.post('/api/open-apps/:pid', { preHandler: requireAuth }, async (req, reply) => {
   const pid = parse(z.coerce.number().int().positive(), (req.params as { pid: string }).pid, reply);
