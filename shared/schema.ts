@@ -39,6 +39,8 @@ const baseActions = [
     cwd: z.string().max(1000).optional(),
   }),
   z.object({ type: z.literal('docker'), op: z.enum(['start', 'stop', 'restart', 'toggle']), container: ContainerName }),
+  /** Runs a shortcut from the Shortcuts app, e.g. one that sets a Focus (shared to iPhone and iPad). */
+  z.object({ type: z.literal('shortcut'), name: z.string().trim().min(1).max(200) }),
 ] as const;
 
 /** Any single action; a macro step can be one of these but not another macro. */
@@ -64,7 +66,8 @@ export function approvalKeys(a: Action): string[] {
 }
 
 /** Action types a paired device may not create or change; only the host can approve them. */
-export const HOST_APPROVED_TYPES: ActionType[] = ['shell', 'path.open'];
+// A shortcut can run scripts, so it's treated like a terminal command.
+export const HOST_APPROVED_TYPES: ActionType[] = ['shell', 'path.open', 'shortcut'];
 
 const id = z.string().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/);
 

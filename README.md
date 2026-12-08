@@ -29,6 +29,10 @@ npm run package:mac  # menu bar app + DMG in build/
 
 ## macOS permissions
 
+KDEKO asks for **Accessibility** the first time a button needs to press keys (brightness, shortcuts, lock, PDF and slide controls). **Settings → Permissions** shows whether it's allowed. Because KDEKO isn't signed with an Apple Developer ID, macOS may ask again after an update.
+
+**Focus on iPhone and iPad:** make a shortcut in the Shortcuts app with the **Set Focus** action, add a **Run Shortcut** button for it, and turn on **Share across devices** in System Settings → Focus. One tap then switches Focus on every device.
+
 - **Keyboard shortcuts, brightness, lock screen and media keys** need Accessibility access for the app that runs KDEKO (Terminal, iTerm, …): System Settings → Privacy & Security → Accessibility.
 - **Quit / switch app** may prompt for Automation access the first time.
 - **Media keys** use a small Swift helper compiled on first use (needs Xcode Command Line Tools). Without it, KDEKO falls back to controlling Spotify or Music.

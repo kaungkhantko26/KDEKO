@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.5
+- The Playlists button on the Now Playing card has its own space, so it's visible on phones instead of covering the song title.
+- When a button is blocked because KDEKO can't press keys yet, KDEKO asks macOS for Accessibility permission straight away, opening System Settings at the right place. **Settings → Permissions** shows whether it's allowed and has an **Allow…** button.
+- **Run Shortcut** button action: runs a shortcut from the Shortcuts app. Use it for Focus: a shortcut with **Set Focus**, and **Share across devices** turned on, switches Focus on the Mac, iPhone and iPad together. Like terminal commands, shortcuts can only be added on the Mac.
+
 ## 0.1.4
 - Playlists: browse Music playlists and their songs, and play one in order, shuffled or from a chosen song. Save Spotify playlist and album links and play them the same way.
 

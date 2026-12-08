@@ -28,6 +28,7 @@ import { appCommand, appIcon, artwork, installedApps, memoryInfo, nowPlaying, op
 import { cleanItem, findItem, reveal, scan, storageInfo } from './storage.ts';
 import { dataDir, devices, getSetting, log, profiles, recentLogs, setSetting } from './db.ts';
 import pkg from '../../package.json' with { type: 'json' };
+import { onAccessibilityBlocked } from './proc.ts';
 import { registerStudent, studentHello } from './student/routes.ts';
 import { addSpotifyPlaylist, MusicId, musicPlaylists, musicTracks, playMusic, playSpotify, removeSpotifyPlaylist, spotifyPlaylists } from './music.ts';
 import { allowedHostnames, findPort, hostnameOf, isPrivateAddress, lanAddresses, normalizeIp } from './net.ts';
@@ -40,6 +41,8 @@ const supervised = process.env.KDEKO_SUPERVISED === '1';
 const version = process.env.KDEKO_VERSION || pkg.version;
 /** Newer version the Mac app's updater found (it tells us over stdin). */
 let updateAvailable: string | null = null;
+/** Whether the Mac app has Accessibility permission (null when not running inside the Mac app). */
+let accessibility: boolean | null = null;
 
 const preferredPort = Number(process.env.PORT) || getSetting('port', 8080);
 const port = await findPort(preferredPort);
@@ -209,7 +212,25 @@ app.get('/api/host/settings', { preHandler: requireHost }, async () => ({
   deviceEditing: getSetting('deviceEditing', false),
   // The Mac app passes its bundle version; from source, package.json's.
   version,
+  accessibility,
 }));
+
+/** Asks the Mac app to show macOS's Accessibility prompt. */
+function requestAccessibility() {
+  if (!supervised || accessibility === true) return false;
+  if (!rateLimit('accessibility-request', 1, 20_000)) return true;
+  console.log('KDEKO_REQUEST_ACCESSIBILITY');
+  return true;
+}
+onAccessibilityBlocked(() => {
+  log('warn', 'permissions', 'A key press was blocked: Accessibility is not allowed yet');
+  requestAccessibility();
+});
+app.post('/api/host/permissions/accessibility', { preHandler: requireHost }, async (_req, reply) => {
+  if (!supervised) return reply.code(400).send({ error: 'Open KDEKO as the Mac app to request this, or allow your terminal in System Settings → Privacy & Security → Accessibility.' });
+  requestAccessibility();
+  return { ok: true };
+});
 app.put('/api/host/settings', { preHandler: requireHost }, async (req, reply) => {
   const body = parse(z.object({ port: z.number().int().min(1024).max(65535).optional(), deviceEditing: z.boolean().optional() }), req.body, reply);
   if (!body) return;
@@ -464,6 +485,22 @@ app.get('/api/nowplaying/artwork', { preHandler: requireAuth }, async (_req, rep
 });
 
 // ---------- Docker ----------
+// ---------- Shortcuts ----------
+let shortcutCache: { at: number; names: string[] } | null = null;
+app.get('/api/shortcuts', { preHandler: requireAuth }, async () => {
+  if (shortcutCache && Date.now() - shortcutCache.at < 30_000) return { available: true, names: shortcutCache.names };
+  try {
+    const { stdout } = await new Promise<{ stdout: string }>((resolve, reject) =>
+      execFile('shortcuts', ['list'], { timeout: 10_000 }, (err, stdout) => (err ? reject(err) : resolve({ stdout }))),
+    );
+    const names = stdout.split('\n').map((s) => s.trim()).filter(Boolean).sort((a, b) => a.localeCompare(b));
+    shortcutCache = { at: Date.now(), names };
+    return { available: true, names };
+  } catch {
+    return { available: false, names: [] };
+  }
+});
+
 // ---------- playlists ----------
 const musicError = (reply: FastifyReply, e: unknown) => reply.code(502).send({ error: (e as Error).message.split('\n')[0].slice(0, 300) });
 
@@ -669,6 +706,11 @@ if (supervised) {
     while ((nl = pending.indexOf('\n')) >= 0) {
       const line = pending.slice(0, nl).trim();
       pending = pending.slice(nl + 1);
+      const ax = line.match(/^KDEKO_ACCESSIBILITY ([01])$/);
+      if (ax) {
+        accessibility = ax[1] === '1';
+        continue;
+      }
       const m = line.match(/^KDEKO_UPDATE (\S*)$/);
       if (!m) continue;
       const next = /^\d+(\.\d+){0,3}$/.test(m[1]) ? m[1] : null;

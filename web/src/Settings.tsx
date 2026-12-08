@@ -35,12 +35,22 @@ export function Settings() {
   const [activePort, setActivePort] = useState(0);
   const [dataDir, setDataDir] = useState('');
   const [version, setVersion] = useState('');
+  const [accessibility, setAccessibility] = useState<boolean | null>(null);
   const mac = (window as { kdekoMac?: { version: string; checkForUpdates(): void } }).kdekoMac;
   const [logs, setLogs] = useState<LogEntry[]>([]);
 
+  // Re-checked every few seconds so the row updates as soon as it's allowed in System Settings.
   useEffect(() => {
     if (!isHost) return;
-    api<{ port: number; activePort: number; dataDir: string; deviceEditing: boolean; version: string }>('/api/host/settings').then((r) => {
+    const check = () => api<{ accessibility: boolean | null }>('/api/host/settings').then((r) => setAccessibility(r.accessibility)).catch(() => {});
+    const t = setInterval(check, 3000);
+    return () => clearInterval(t);
+  }, [isHost]);
+
+  useEffect(() => {
+    if (!isHost) return;
+    api<{ port: number; activePort: number; dataDir: string; deviceEditing: boolean; version: string; accessibility: boolean | null }>('/api/host/settings').then((r) => {
+      setAccessibility(r.accessibility);
       setPort(String(r.port));
       setActivePort(r.activePort);
       setDataDir(r.dataDir);
@@ -147,6 +157,29 @@ export function Settings() {
             desc={mac ? 'Updates download from GitHub Releases, are checked against their checksum and signature, and install with one click.' : 'To update, use Check for Updates in the KDEKO app on your Mac.'}
           >
             {mac && <Button onClick={() => mac.checkForUpdates()}>Check for Updates</Button>}
+          </Row>
+
+          <SectionTitle>Permissions</SectionTitle>
+          <Row
+            title="Accessibility"
+            desc="Lets buttons press keys and use menus: brightness, keyboard shortcuts, lock screen, and PDF and slide controls. macOS asks once; it may ask again after an update because KDEKO isn't signed with an Apple Developer ID."
+          >
+            {accessibility === true ? (
+              <span className="flex items-center gap-1.5 text-sm text-[var(--c-green-fg)]">
+                <span className="h-2 w-2 rounded-full bg-[var(--c-green-fg)]" /> Allowed
+              </span>
+            ) : (
+              <Button
+                variant="primary"
+                onClick={() =>
+                  api('/api/host/permissions/accessibility', { body: {} })
+                    .then(() => s.notify('In System Settings, turn on KDEKO under Accessibility.', 'ok'))
+                    .catch((e) => s.notify((e as Error).message, 'error'))
+                }
+              >
+                Allow…
+              </Button>
+            )}
           </Row>
 
           <SectionTitle>Security</SectionTitle>

@@ -155,6 +155,17 @@ export async function execute(action: Action, ctx: RunContext): Promise<string> 
     }
     case 'docker':
       return docker(action.op, action.container, signal);
+    case 'shortcut':
+      try {
+        // execFile with an argument list: the name is never parsed by a shell.
+        await run('shortcuts', ['run', action.name], { timeout: 2 * 60_000, signal });
+      } catch (e) {
+        const m = (e as Error).message;
+        if ((e as NodeJS.ErrnoException).code === 'ENOENT') throw new Error('The Shortcuts app needs macOS 12 or later.');
+        if (/couldn.t find|not find|no shortcut/i.test(m)) throw new Error(`No shortcut named "${action.name}" in the Shortcuts app.`);
+        throw e;
+      }
+      return `Ran ${action.name}`;
     case 'nowplaying':
       return ''; // a live card; its controls use their own messages
     case 'macro': {

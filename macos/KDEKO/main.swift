@@ -4,6 +4,7 @@ import ServiceManagement
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let server = Server()
+    private let accessibility = Accessibility()
     private let updater = Updater()
     private lazy var deck = DeckWindowController()
     private var item: NSStatusItem!
@@ -21,6 +22,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.buildMainMenu()
             self?.shareUpdateStatus()
         }
+        accessibility.onChange = { [weak self] _ in self?.shareAccessibility() }
+        server.onAccessibilityRequest = { [weak self] in self?.accessibility.request() }
         server.onUpdateRequest = { [weak self] in
             guard let self, let release = self.updater.available, !self.updater.busy else { return }
             self.updater.offer(release)
@@ -48,6 +51,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         updateIcon()
         deck.serverChanged(port: port, message: statusText)
         shareUpdateStatus()
+        shareAccessibility()
+    }
+
+    /// Tells the server whether key presses will work, for Settings and clearer errors.
+    private func shareAccessibility() {
+        guard port != nil else { return }
+        accessibility.refresh()
+        server.send("KDEKO_ACCESSIBILITY \(accessibility.trusted ? 1 : 0)")
+    }
+
+    func applicationDidBecomeActive(_ note: Notification) {
+        // Coming back from System Settings: pick up a newly granted permission straight away.
+        let before = accessibility.trusted
+        accessibility.refresh()
+        if accessibility.trusted != before { shareAccessibility() }
     }
 
     /// Lets the server tell every device (iPad, iPhone, this window) that an update is available.

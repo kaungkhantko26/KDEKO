@@ -19,6 +19,7 @@ const TYPES: { type: ActionType; label: string }[] = [
   { type: 'system', label: 'System' },
   { type: 'shell', label: 'Terminal command' },
   { type: 'docker', label: 'Docker container' },
+  { type: 'shortcut', label: 'Run Shortcut (Focus and more)' },
   { type: 'macro', label: 'Macro (several steps)' },
   { type: 'nowplaying', label: 'Now Playing card' },
   { type: 'none', label: 'Nothing (label only)' },
@@ -50,6 +51,8 @@ function defaults(type: ActionType): Action {
       return { type, command: '' };
     case 'docker':
       return { type, op: 'toggle', container: '' };
+    case 'shortcut':
+      return { type, name: '' };
     case 'macro':
       return { type, stopOnError: true, steps: [{ action: { type: 'app.open', app: '' }, delayMs: 0 }] };
     case 'nowplaying':
@@ -199,10 +202,23 @@ function useContainers(enabled: boolean) {
   return names;
 }
 
+// ---------- shortcuts from the Shortcuts app, fetched once per editor ----------
+function useShortcuts(enabled: boolean) {
+  const [names, setNames] = useState<string[] | null>(null);
+  useEffect(() => {
+    if (!enabled) return;
+    api<{ available: boolean; names: string[] }>('/api/shortcuts')
+      .then((r) => setNames(r.names))
+      .catch(() => setNames([]));
+  }, [enabled]);
+  return names;
+}
+
 // ---------- action fields (shared by buttons and macro steps) ----------
 function ActionFields({ action, onChange, allowMacro, onAppChosen }: { action: Action; onChange: (a: Action) => void; allowMacro: boolean; onAppChosen?: (name: string) => void }) {
   const role = useStore((s) => s.session?.role);
   const containers = useContainers(action.type === 'docker');
+  const shortcuts = useShortcuts(action.type === 'shortcut');
   const a = action;
   const set = (patch: Partial<Action>) => onChange({ ...a, ...patch } as Action);
   // Paired devices cannot write or change commands and file paths; the server enforces this too.
@@ -328,6 +344,32 @@ function ActionFields({ action, onChange, allowMacro, onAppChosen }: { action: A
             </select>
           </Field>
         </div>
+      )}
+      {a.type === 'shortcut' && (
+        <>
+          <Field label="Shortcut" hint={locked ? 'Only the host computer can choose shortcuts.' : shortcuts && shortcuts.length === 0 ? 'No shortcuts found. Create one in the Shortcuts app first.' : 'From the Shortcuts app on this Mac.'}>
+            <select className={inputClass} value={a.name} disabled={locked} onChange={(e) => set({ name: e.target.value })} required>
+              <option value="" disabled>
+                {shortcuts === null ? 'Loading…' : 'Choose a shortcut'}
+              </option>
+              {a.name && !shortcuts?.includes(a.name) && <option value={a.name}>{a.name} (not found)</option>}
+              {shortcuts?.map((n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <details className="rounded-md bg-hover px-3 py-2 text-xs text-muted">
+            <summary className="cursor-pointer font-medium text-fg">Make a Focus button for Mac, iPhone and iPad</summary>
+            <ol className="mt-2 list-decimal space-y-1 pl-4">
+              <li>Open the Shortcuts app on this Mac and make a new shortcut, e.g. “Focus On”.</li>
+              <li>Add the <b>Set Focus</b> action and choose a Focus (Do Not Disturb, Work, Study…) and Turn On, Turn Off or Toggle.</li>
+              <li>In System Settings → Focus, turn on <b>Share across devices</b> so your iPhone and iPad follow the Mac.</li>
+              <li>Pick the shortcut here. Pressing the button on any paired device switches Focus everywhere.</li>
+            </ol>
+          </details>
+        </>
       )}
       {a.type === 'macro' && <MacroSteps macro={a} onChange={onChange} />}
     </div>

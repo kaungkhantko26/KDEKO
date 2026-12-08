@@ -10,6 +10,8 @@ final class Server {
     var onChange: (() -> Void)?
     /// A paired device asked for the update prompt (the user still confirms on the Mac).
     var onUpdateRequest: (() -> Void)?
+    /// A button was blocked because KDEKO doesn't have Accessibility permission yet.
+    var onAccessibilityRequest: (() -> Void)?
 
     private var process: Process?
     private var stdinPipe: Pipe?
@@ -92,6 +94,10 @@ final class Server {
     }
 
     private func handle(line: String) {
+        if line == "KDEKO_REQUEST_ACCESSIBILITY" {
+            DispatchQueue.main.async { self.onAccessibilityRequest?() }
+            return
+        }
         if line == "KDEKO_REQUEST_UPDATE" {
             DispatchQueue.main.async { self.onUpdateRequest?() }
             return

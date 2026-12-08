@@ -61,9 +61,25 @@ export function NowPlayingTile({ b, editing, onEdit }: { b: DeckButton; editing:
       </div>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <div className="hidden text-[11px] text-faint sm:block">{np ? `${np.app} · ${playing ? 'Playing' : 'Paused'}` : b.label || 'Now Playing'}</div>
-        <div className="truncate text-[13px] leading-snug font-medium sm:text-sm">{np ? np.title : 'Nothing playing'}</div>
-        <div className="truncate text-xs text-muted">{np ? np.artist || np.album : 'Play something in Music or Spotify'}</div>
+        {/* Title block and the Playlists button share a row, so the button never covers the text. */}
+        <div className="flex items-start gap-1">
+          <div className="min-w-0 flex-1">
+            <div className="hidden text-[11px] text-faint sm:block">{np ? `${np.app} · ${playing ? 'Playing' : 'Paused'}` : b.label || 'Now Playing'}</div>
+            <div className="truncate text-[13px] leading-snug font-medium sm:text-sm">{np ? np.title : 'Nothing playing'}</div>
+            <div className="truncate text-xs text-muted">{np ? np.artist || np.album : 'Choose a playlist'}</div>
+          </div>
+          {!editing && (
+            <button
+              type="button"
+              aria-label="Playlists"
+              title="Playlists"
+              onClick={() => setBrowsing(true)}
+              className="-mt-0.5 -mr-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-line text-fg hover:bg-hover active:bg-press"
+            >
+              <ListMusic size={18} />
+            </button>
+          )}
+        </div>
 
         <div className="mt-auto">
           {np && np.duration > 0 && (
@@ -91,17 +107,6 @@ export function NowPlayingTile({ b, editing, onEdit }: { b: DeckButton; editing:
         </div>
       </div>
 
-      {!editing && (
-        <button
-          type="button"
-          aria-label="Playlists"
-          title="Playlists"
-          onClick={() => setBrowsing(true)}
-          className="absolute top-1.5 right-1.5 flex h-8 w-8 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-fg active:bg-press"
-        >
-          <ListMusic size={16} />
-        </button>
-      )}
       {/* Portal: the card's own layout (transforms, overflow) must not clip the window. */}
       {browsing && createPortal(<PlaylistBrowser initialApp={np?.app} onClose={() => setBrowsing(false)} />, document.body)}
       {editing && (

@@ -60,6 +60,10 @@ export function run(cmd: string, args: string[], opts: { timeout?: number; cwd?:
 /** AppleScript string literal. */
 export const q = (s: string) => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
 
+/** Called when macOS blocks key presses or menus because Accessibility isn't allowed. */
+let accessibilityBlocked: (() => void) | null = null;
+export const onAccessibilityBlocked = (fn: () => void) => (accessibilityBlocked = fn);
+
 export async function osa(script: string, signal?: AbortSignal): Promise<string> {
   try {
     return (await run('osascript', ['-e', script], { signal })).stdout.replace(/\n$/, '');
@@ -69,7 +73,13 @@ export async function osa(script: string, signal?: AbortSignal): Promise<string>
       throw new Error('macOS blocked this. Allow KDEKO under System Settings → Privacy & Security → Automation.');
     }
     if (/not allowed|1002|-1719|-25211|assistive/i.test(m)) {
-      throw new Error('macOS blocked this. Allow the app running KDEKO in System Settings → Privacy & Security → Accessibility.');
+      accessibilityBlocked?.();
+      // Inside the Mac app, KDEKO asks macOS straight away (see Permissions.swift).
+      throw new Error(
+        process.env.KDEKO_SUPERVISED === '1'
+          ? 'KDEKO needs Accessibility permission to press keys. Your Mac is showing where to allow it: turn on KDEKO, then try again.'
+          : 'macOS blocked this. Allow the app running KDEKO in System Settings → Privacy & Security → Accessibility.',
+      );
     }
     throw e;
   }
