@@ -128,6 +128,9 @@ export function Settings() {
       </div>
 
       <SectionTitle>Appearance</SectionTitle>
+      <Row title="Reload" desc={`Shows the newest version from your Mac. This page is KDEKO ${__KDEKO_VERSION__}.`}>
+        <Button onClick={() => location.reload()}>Reload</Button>
+      </Row>
       <Row title="Theme" desc="Stored on this device only.">
         <select className={inputClass.replace('w-full', 'w-44')} value={s.theme} onChange={(e) => s.setTheme(e.target.value as Theme)}>
           <option value="system">Use system setting</option>

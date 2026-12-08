@@ -17,7 +17,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         deck.onCheckForUpdates = { [weak self] in self?.updater.check(userInitiated: true) }
         server.onChange = { [weak self] in self?.serverChanged() }
-        updater.onChange = { [weak self] in self?.buildMainMenu() }
+        updater.onChange = { [weak self] in
+            self?.buildMainMenu()
+            self?.shareUpdateStatus()
+        }
+        server.onUpdateRequest = { [weak self] in
+            guard let self, let release = self.updater.available, !self.updater.busy else { return }
+            self.updater.offer(release)
+        }
         serverChanged()
         server.start()
         updater.startSchedule()
@@ -40,6 +47,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func serverChanged() {
         updateIcon()
         deck.serverChanged(port: port, message: statusText)
+        shareUpdateStatus()
+    }
+
+    /// Lets the server tell every device (iPad, iPhone, this window) that an update is available.
+    private func shareUpdateStatus() {
+        guard port != nil else { return }
+        server.send("KDEKO_UPDATE \(updater.available?.version ?? "")")
     }
 
     // MARK: Status

@@ -35,6 +35,9 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 // Absolute either way: @fastify/static rejects relative roots.
 const webDist = resolve(process.env.KDEKO_WEB_DIR ?? join(root, 'web', 'dist'));
 const supervised = process.env.KDEKO_SUPERVISED === '1';
+const version = process.env.KDEKO_VERSION || pkg.version;
+/** Newer version the Mac app's updater found (it tells us over stdin). */
+let updateAvailable: string | null = null;
 
 const preferredPort = Number(process.env.PORT) || getSetting('port', 8080);
 const port = await findPort(preferredPort);
@@ -203,7 +206,7 @@ app.get('/api/host/settings', { preHandler: requireHost }, async () => ({
   dataDir,
   deviceEditing: getSetting('deviceEditing', false),
   // The Mac app passes its bundle version; from source, package.json's.
-  version: process.env.KDEKO_VERSION || pkg.version,
+  version,
 }));
 app.put('/api/host/settings', { preHandler: requireHost }, async (req, reply) => {
   const body = parse(z.object({ port: z.number().int().min(1024).max(65535).optional(), deviceEditing: z.boolean().optional() }), req.body, reply);
@@ -483,7 +486,7 @@ app.get('/ws', { websocket: true }, (ws, req) => {
   }
   const client: Client = { ws, session, stats: false, np: false };
   clients.add(client);
-  send(client, { type: 'hello', role: session.role });
+  send(client, { type: 'hello', role: session.role, version, update: updateAvailable });
   if (session.role === 'device') toHosts({ type: 'pairing-changed' });
 
   ws.on('message', async (raw) => {
@@ -516,6 +519,14 @@ app.get('/ws', { websocket: true }, (ws, req) => {
         send(client, { type: 'result', runId: 'player', buttonId: '', status: 'error', message: (e as Error).message });
       }
       setTimeout(pollNowPlaying, 250);
+      return;
+    }
+    if (msg.type === 'request-update') {
+      // Shows the update prompt on the Mac; someone at the Mac still has to confirm it.
+      if (!supervised || !updateAvailable) return;
+      if (!rateLimit(`update:${actor(session)}`, 1, 30_000)) return;
+      log('info', 'update', `${who(session)} asked the Mac to update to ${updateAvailable}`);
+      console.log('KDEKO_REQUEST_UPDATE');
       return;
     }
     if (msg.type === 'stop') {
@@ -564,7 +575,15 @@ app.get('/ws', { websocket: true }, (ws, req) => {
 // ---------- web app ----------
 if (existsSync(webDist)) {
   // Wildcard mode looks files up per request, so rebuilding the web app needs no restart.
-  await app.register(fastifyStatic, { root: webDist });
+  await app.register(fastifyStatic, {
+    root: webDist,
+    // The page itself is always revalidated, so devices pick up a new version on reload;
+    // hashed build files never change and can be cached for good.
+    setHeaders(res, path) {
+      if (/[\\/]assets[\\/]/.test(path)) res.header('cache-control', 'public, max-age=31536000, immutable');
+      else res.header('cache-control', 'no-cache');
+    },
+  });
   app.setNotFoundHandler((req, reply) => {
     if (req.method === 'GET' && !req.url.startsWith('/api/')) return reply.sendFile('index.html');
     return reply.code(404).send({ error: 'Not found' });
@@ -581,6 +600,24 @@ if (supervised) {
   console.log(`KDEKO_READY ${JSON.stringify({ port, urls: lanAddresses().map((ip) => `http://${ip}:${port}`) })}`);
   // The menu bar app holds our stdin open; if it goes away, so do we.
   process.stdin.on('end', () => process.exit(0));
+  // One-line messages from the Mac app. Only known commands are accepted.
+  let pending = '';
+  process.stdin.setEncoding('utf8');
+  process.stdin.on('data', (chunk: string) => {
+    pending += chunk;
+    let nl: number;
+    while ((nl = pending.indexOf('\n')) >= 0) {
+      const line = pending.slice(0, nl).trim();
+      pending = pending.slice(nl + 1);
+      const m = line.match(/^KDEKO_UPDATE (\S*)$/);
+      if (!m) continue;
+      const next = /^\d+(\.\d+){0,3}$/.test(m[1]) ? m[1] : null;
+      if (next !== updateAvailable) {
+        updateAvailable = next;
+        broadcast({ type: 'update', available: next });
+      }
+    }
+  });
   process.stdin.resume();
 } else {
   console.log(`\n  KDEKO  ·  Your device. Your control.\n\n  Host:    http://localhost:${port}`);

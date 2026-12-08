@@ -24,6 +24,8 @@ type State = {
   toast: { text: string; tone: 'ok' | 'error' | 'info'; id: number } | null;
   theme: Theme;
   pairingVersion: number;
+  /** A newer KDEKO the Mac app found, or null. */
+  update: string | null;
 
   loadSession(): Promise<void>;
   loadProfiles(): Promise<void>;
@@ -38,6 +40,7 @@ type State = {
   setTheme(t: Theme): void;
   connect(): void;
   watchStats(on: boolean): void;
+  requestUpdate(): void;
   /** Reference-counted: each Now Playing card on screen subscribes. */
   watchNowPlaying(on: boolean): void;
   player(app: Player, op: 'playpause' | 'next' | 'previous'): void;
@@ -65,6 +68,20 @@ const viewFromHash = (): View | null => {
 /** The host can always edit; devices only when the host allows it in Settings. */
 export const canEdit = (s: Pick<State, 'session'>) => s.session?.role === 'host' || (s.session?.role === 'device' && s.session.canEdit);
 
+/**
+ * The Mac serves this page, so when it's updated the page should follow. Home Screen apps on iPhone
+ * and iPad have no reload button and can stay open for days, so reload once when the versions differ.
+ */
+function reloadIfOutdated(serverVersion: string) {
+  if (!serverVersion || serverVersion === __KDEKO_VERSION__) return;
+  try {
+    // Guard against a reload loop if the cached page somehow survives.
+    if (sessionStorage.getItem('kdeko-reloaded-for') === serverVersion) return;
+    sessionStorage.setItem('kdeko-reloaded-for', serverVersion);
+  } catch {}
+  location.reload();
+}
+
 export const active = (s: Pick<State, 'profiles' | 'activeId'>) => s.profiles.find((p) => p.id === s.activeId) ?? s.profiles[0];
 
 export const useStore = create<State>((set, get) => ({
@@ -83,6 +100,7 @@ export const useStore = create<State>((set, get) => ({
   toast: null,
   theme: storedTheme,
   pairingVersion: 0,
+  update: null,
 
   async loadSession() {
     const session = await api<Session>('/api/session').catch(() => ({ role: null }) as Session);
@@ -176,6 +194,12 @@ export const useStore = create<State>((set, get) => ({
     ws.send(JSON.stringify({ type: 'player', app, op }));
   },
 
+  requestUpdate() {
+    if (ws?.readyState !== WebSocket.OPEN) return get().notify('Not connected to the host', 'error');
+    ws.send(JSON.stringify({ type: 'request-update' }));
+    get().notify('Your Mac is showing the update. Confirm it there.', 'ok');
+  },
+
   watchStats(on) {
     wantStats = on;
     if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'stats', on }));
@@ -228,6 +252,13 @@ export const useStore = create<State>((set, get) => ({
           break;
         case 'profiles-changed':
           get().loadProfiles().catch(() => {});
+          break;
+        case 'hello':
+          set({ update: msg.update });
+          reloadIfOutdated(msg.version);
+          break;
+        case 'update':
+          set({ update: msg.available });
           break;
         case 'session-changed':
           api<Session>('/api/session')

@@ -111,6 +111,8 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('nowplaying'), on: z.boolean() }),
   z.object({ type: z.literal('player'), app: z.enum(PLAYERS), op: z.enum(['playpause', 'next', 'previous']) }),
   z.object({ type: z.literal('ping'), t: z.number().optional() }),
+  /** Asks the Mac app to show its update prompt; the update is confirmed on the Mac. */
+  z.object({ type: z.literal('request-update') }),
 ]);
 export type ClientMessage = z.infer<typeof ClientMessageSchema>;
 
@@ -187,7 +189,9 @@ export type Container = { id: string; name: string; image: string; state: string
 export type DockerInfo = { available: boolean; error?: string; containers: Container[] };
 
 export type ServerMessage =
-  | { type: 'hello'; role: Role }
+  | { type: 'hello'; role: Role; version: string; update: string | null }
+  /** A newer KDEKO the Mac app found, or null. */
+  | { type: 'update'; available: string | null }
   | {
       type: 'result';
       runId: string;

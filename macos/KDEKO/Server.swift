@@ -8,6 +8,8 @@ final class Server {
 
     private(set) var state: State = .starting { didSet { DispatchQueue.main.async { self.onChange?() } } }
     var onChange: (() -> Void)?
+    /// A paired device asked for the update prompt (the user still confirms on the Mac).
+    var onUpdateRequest: (() -> Void)?
 
     private var process: Process?
     private var stdinPipe: Pipe?
@@ -90,6 +92,10 @@ final class Server {
     }
 
     private func handle(line: String) {
+        if line == "KDEKO_REQUEST_UPDATE" {
+            DispatchQueue.main.async { self.onUpdateRequest?() }
+            return
+        }
         guard line.hasPrefix("KDEKO_READY "),
               let json = line.dropFirst("KDEKO_READY ".count).data(using: .utf8),
               let obj = try? JSONSerialization.jsonObject(with: json) as? [String: Any],
@@ -118,6 +124,12 @@ final class Server {
         }
         state = .starting
         DispatchQueue.main.asyncAfter(deadline: .now() + Double(crashes.count)) { self.start() }
+    }
+
+    /// Sends a one-line message to the server over its stdin (e.g. which update is available).
+    func send(_ line: String) {
+        guard let handle = stdinPipe?.fileHandleForWriting else { return }
+        try? handle.write(contentsOf: Data((line + "\n").utf8))
     }
 
     func stop() {

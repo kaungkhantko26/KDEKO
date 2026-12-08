@@ -4,6 +4,7 @@ import { Deck } from './Deck.tsx';
 import { Apps } from './Apps.tsx';
 import { Devices } from './Devices.tsx';
 import { InstallHint } from './InstallHint.tsx';
+import { UpdateBanner } from './UpdateBanner.tsx';
 import { Storage } from './Storage.tsx';
 import { Monitor, rate } from './Monitor.tsx';
 import { Pair } from './Pair.tsx';
@@ -184,6 +185,7 @@ export function App() {
         </header>
 
         <main className="min-h-0 flex-1 overflow-auto">
+          <UpdateBanner />
           {s.session.role === 'device' && <InstallHint />}
           {main}
         </main>
