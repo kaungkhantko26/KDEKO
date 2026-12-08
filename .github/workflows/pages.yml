@@ -1,6 +1,6 @@
 name: Download page
 
-# Publishes site/ (the friendly download page) to https://kaungkhantko26.github.io/KDEKO/.
+# Publishes site/ (the friendly download page) to https://kdeko.kaungkhantko.top/.
 # The page reads the newest release from GitHub, so it doesn't need redeploying for new versions.
 
 on:
