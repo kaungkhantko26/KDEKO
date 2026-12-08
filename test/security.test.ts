@@ -313,8 +313,14 @@ test('input validation rejects injection-shaped values', async () => {
 });
 
 test('oversized bodies are refused', async () => {
-  const r = await api('/api/profiles/import', { raw: JSON.stringify({ junk: 'x'.repeat(2 * 1024 * 1024) }) });
-  assert.equal(r.status, 413);
+  // The server answers 413 and closes the connection while the upload is still being sent, so the client may
+  // see the reset before the response. Either way the body was refused.
+  try {
+    const r = await api('/api/profiles/import', { raw: JSON.stringify({ junk: 'x'.repeat(2 * 1024 * 1024) }) });
+    assert.equal(r.status, 413);
+  } catch (e) {
+    assert.ok(['EPIPE', 'ECONNRESET'].includes((e as NodeJS.ErrnoException).code ?? ''), String(e));
+  }
 });
 
 test('buttons marked "ask before running" need explicit confirmation', async () => {
