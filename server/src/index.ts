@@ -5,7 +5,7 @@ import type { WebSocket } from 'ws';
 import QRCode from 'qrcode';
 import { existsSync, readFileSync, statfsSync } from 'node:fs';
 import { cpus, freemem, loadavg, totalmem, uptime } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
@@ -32,7 +32,8 @@ import { allowedHostnames, findPort, hostnameOf, isPrivateAddress, lanAddresses,
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 // The packaged app ships the web build next to a bundled server and passes its location in.
-const webDist = process.env.KDEKO_WEB_DIR ?? join(root, 'web', 'dist');
+// Absolute either way: @fastify/static rejects relative roots.
+const webDist = resolve(process.env.KDEKO_WEB_DIR ?? join(root, 'web', 'dist'));
 const supervised = process.env.KDEKO_SUPERVISED === '1';
 
 const preferredPort = Number(process.env.PORT) || getSetting('port', 8080);

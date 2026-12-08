@@ -85,7 +85,7 @@ jobs:
 
       - name: Smoke-test the packaged server
         run: |
-          RES=build/KDEKO.app/Contents/Resources
+          RES="$PWD/build/KDEKO.app/Contents/Resources"
           (sleep 8 | PORT=18080 KDEKO_DATA="$RUNNER_TEMP/data" KDEKO_SUPERVISED=1 KDEKO_WEB_DIR="$RES/app/web" \
             "$RES/node/bin/node" "$RES/app/server/kdeko.mjs" > "$RUNNER_TEMP/server.log" 2>&1 &)
           for i in $(seq 1 40); do curl -sf localhost:18080/api/session && break; sleep 0.25; done
