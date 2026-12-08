@@ -87,7 +87,23 @@ tiffutil -cathidpicheck "$OUT/dmgbg/background.png" "$OUT/dmgbg/background@2x.pn
 rm -rf "$OUT/dmgbg"
 
 # Finder addresses the disk by name, so an already mounted KDEKO image would be ambiguous.
-if [[ -d $VOL ]]; then hdiutil detach "$VOL" -quiet || { echo "error: eject $VOL and try again" >&2; exit 1; }; fi
+# Ejects a mounted image. Finder or Spotlight can hold it briefly, and a "busy" eject sometimes still
+# completes, so a mount point that has gone away counts as success; the last attempts force it.
+eject() {
+  local mnt=$1
+  for attempt in 1 2 3 4 5 6; do
+    [[ -d $mnt ]] || return 0
+    local force=()
+    (( attempt >= 4 )) && force=(-force)
+    if hdiutil detach "$mnt" ${force[@]+"${force[@]}"} >"$OUT/hdiutil.log" 2>&1; then rm -f "$OUT/hdiutil.log"; return 0; fi
+    [[ -d $mnt ]] || { rm -f "$OUT/hdiutil.log"; return 0; }
+    echo "eject attempt $attempt failed: $(tail -1 "$OUT/hdiutil.log")"
+    sleep $((attempt * 2))
+  done
+  cat "$OUT/hdiutil.log" >&2
+  return 1
+}
+if [[ -d $VOL ]]; then eject "$VOL" || { echo "error: eject $VOL and try again" >&2; exit 1; }; fi
 # hdiutil intermittently fails with "Resource busy" (notably on CI runners), so retry a few times.
 retry() {
   for attempt in 1 2 3 4 5; do
@@ -128,7 +144,9 @@ APPLESCRIPT
 cp "$RES/AppIcon.icns" "$VOL/.VolumeIcon.icns"
 xcrun SetFile -a C "$VOL"
 sync
-retry hdiutil detach "$VOL"
+# Let Finder finish writing the window layout before ejecting.
+sleep 2
+eject "$VOL"
 retry hdiutil convert "$RW" -format UDZO -imagekey zlib-level=9 -ov -o "$DMG"
 rm -rf "$RW" "$STAGE"
 
@@ -142,7 +160,7 @@ retry hdiutil attach "$DMG" -nobrowse -readonly -noautoopen -mountpoint "$CHECK"
 [[ -f "$CHECK/.VolumeIcon.icns" ]] || { echo "error: volume icon missing" >&2; exit 1; }
 if [[ $LAID_OUT == 1 ]]; then [[ -f "$CHECK/.DS_Store" ]] || { echo "error: window layout missing" >&2; exit 1; }; fi
 codesign --verify --strict --deep "$CHECK/KDEKO.app"
-retry hdiutil detach "$CHECK"
+eject "$CHECK"
 rmdir "$CHECK"
 if [[ $IDENTITY != - ]]; then codesign --force --sign "$IDENTITY" "$DMG"; fi
 
