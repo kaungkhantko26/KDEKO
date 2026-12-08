@@ -37,7 +37,7 @@
     "@types/ws": "^8.18.1",
     "@vitejs/plugin-react": "^4.7.0",
     "esbuild": "^0.28.2",
-    "lucide-react": "^0.525.0",
+    "lucide-react": "^1.88.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "tailwindcss": "^4.1.11",
