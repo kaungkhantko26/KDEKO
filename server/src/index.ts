@@ -3,7 +3,7 @@ import fastifyStatic from '@fastify/static';
 import fastifyWebsocket from '@fastify/websocket';
 import type { WebSocket } from 'ws';
 import QRCode from 'qrcode';
-import { existsSync, statfsSync } from 'node:fs';
+import { existsSync, readFileSync, statfsSync } from 'node:fs';
 import { cpus, freemem, loadavg, totalmem, uptime } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,6 +24,7 @@ import {
 } from '../../shared/schema.ts';
 import { claimRequest, createRequest, currentCode, decideRequest, pairWithCode, pendingRequests, rateLimit, resolveSession, rotateCode } from './auth.ts';
 import { docker, execute, listContainers } from './actions.ts';
+import { appIcon, artwork, installedApps, nowPlaying, playerControl } from './apps.ts';
 import { dataDir, devices, getSetting, log, profiles, recentLogs, setSetting } from './db.ts';
 import { allowedHostnames, findPort, hostnameOf, isPrivateAddress, lanAddresses, normalizeIp } from './net.ts';
 
@@ -98,7 +99,7 @@ function parse<T>(schema: z.ZodType<T>, data: unknown, reply: FastifyReply): T |
 }
 
 // ---------- realtime ----------
-type Client = { ws: WebSocket; session: Session; stats: boolean };
+type Client = { ws: WebSocket; session: Session; stats: boolean; np: boolean };
 const clients = new Set<Client>();
 function send(c: Client, msg: ServerMessage) {
   if (c.ws.readyState === c.ws.OPEN) c.ws.send(JSON.stringify(msg));
@@ -369,6 +370,34 @@ setInterval(() => {
   for (const c of watchers) send(c, { type: 'stats', stats });
 }, 2000).unref();
 
+// ---------- installed apps ----------
+app.get('/api/apps', { preHandler: requireAuth }, async () => installedApps().map((a) => ({ name: a.name })));
+app.get('/api/apps/icon/:name', { preHandler: requireAuth }, async (req, reply) => {
+  const file = await appIcon((req.params as { name: string }).name);
+  if (!file) return reply.code(404).send({ error: 'No icon' });
+  return reply.type('image/png').header('cache-control', 'private, max-age=86400').send(readFileSync(file));
+});
+
+// ---------- Now Playing (polled only while a card is on screen) ----------
+let npBusy = false;
+async function pollNowPlaying() {
+  const watchers = [...clients].filter((c) => c.np);
+  if (!watchers.length || npBusy) return;
+  npBusy = true;
+  try {
+    const np = await nowPlaying();
+    for (const c of [...clients].filter((c) => c.np)) send(c, { type: 'nowplaying', np });
+  } finally {
+    npBusy = false;
+  }
+}
+setInterval(pollNowPlaying, 1500).unref();
+app.get('/api/nowplaying/artwork', { preHandler: requireAuth }, async (_req, reply) => {
+  const art = artwork();
+  if (!art) return reply.code(404).send({ error: 'No artwork' });
+  return reply.type(art.type).header('cache-control', 'private, max-age=3600').send(art.data);
+});
+
 // ---------- Docker ----------
 app.get('/api/docker/containers', { preHandler: requireAuth }, async () => listContainers());
 app.post('/api/docker/containers/:name', { preHandler: requireHost }, async (req, reply) => {
@@ -394,7 +423,7 @@ app.get('/ws', { websocket: true }, (ws, req) => {
     ws.close(4401, 'Not paired');
     return;
   }
-  const client: Client = { ws, session, stats: false };
+  const client: Client = { ws, session, stats: false, np: false };
   clients.add(client);
   send(client, { type: 'hello', role: session.role });
   if (session.role === 'device') toHosts({ type: 'pairing-changed' });
@@ -413,6 +442,22 @@ app.get('/ws', { websocket: true }, (ws, req) => {
     if (msg.type === 'stats') {
       client.stats = msg.on;
       if (msg.on) send(client, { type: 'stats', stats: sampleStats() });
+      return;
+    }
+    if (msg.type === 'nowplaying') {
+      client.np = msg.on;
+      if (msg.on) pollNowPlaying();
+      return;
+    }
+    if (msg.type === 'player') {
+      if (!rateLimit(`run:${actor(session)}`, 15, 1000)) return;
+      try {
+        await playerControl(msg.app, msg.op);
+        log('info', 'action', `${who(session)}: ${msg.app} ${msg.op}`);
+      } catch (e) {
+        send(client, { type: 'result', runId: 'player', buttonId: '', status: 'error', message: (e as Error).message });
+      }
+      setTimeout(pollNowPlaying, 250);
       return;
     }
     if (msg.type === 'stop') {

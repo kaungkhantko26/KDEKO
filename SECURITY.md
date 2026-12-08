@@ -17,7 +17,7 @@ KDEKO can run commands on your Mac, so it treats every network request as untrus
 | Stolen or lost phone | Revoke it under Devices: the session and any open socket end immediately. Tokens are stored only as SHA-256 hashes | `revoking a device…` |
 | XSS or UI breakage from stored data | React escaping, strict Content-Security-Policy, no inline scripts, `frame-ancestors 'none'`; icon names only resolve to real icons, so a hostile name can't crash the deck | `security headers are sent` |
 | Vulnerable dependencies | `npm audit --audit-level=high` blocks CI and releases; Dependabot opens weekly update PRs; GitHub Actions are pinned to commit SHAs | CI |
-| Path traversal | Static files are served only from the web build folder | `static files cannot escape…` |
+| Path traversal | Static files are served only from the web build folder; app icons are looked up by name in the installed-apps list, never by path | `static files cannot escape…`, `app icons and artwork…` |
 | Destructive buttons pressed by accident | "Ask before running" is enforced by the server, not just the UI | `buttons marked…` |
 
 The **host** is a browser on the Mac itself using `localhost`. It can manage devices and approve commands. Any program running on the Mac can reach `localhost`, so KDEKO assumes local software is trusted, as macOS does.

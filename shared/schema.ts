@@ -51,6 +51,8 @@ export type MacroStep = z.infer<typeof MacroStepSchema>;
 export const ActionSchema = z.discriminatedUnion('type', [
   ...baseActions,
   z.object({ type: z.literal('macro'), steps: z.array(MacroStepSchema).min(1).max(30), stopOnError: z.boolean() }),
+  /** A live Now Playing card for Music or Spotify rather than a button. */
+  z.object({ type: z.literal('nowplaying') }),
 ]);
 export type Action = z.infer<typeof ActionSchema>;
 export type ActionType = Action['type'];
@@ -69,7 +71,8 @@ const id = z.string().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/);
 export const ButtonSchema = z.object({
   id,
   label: z.string().max(60),
-  icon: z.string().max(64),
+  /** A Lucide icon name, or `app:<Application name>` for that app's real icon. */
+  icon: z.string().max(200),
   color: z.enum(COLORS),
   size: z.union([z.literal(1), z.literal(2)]),
   confirm: z.boolean(),
@@ -92,6 +95,9 @@ export const ProfileSchema = z.object({
 });
 export type Profile = z.infer<typeof ProfileSchema>;
 
+export const PLAYERS = ['Music', 'Spotify'] as const;
+export type Player = (typeof PLAYERS)[number];
+
 export const ClientMessageSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('run'),
@@ -102,6 +108,8 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   }),
   z.object({ type: z.literal('stop'), runId: z.string().max(64) }),
   z.object({ type: z.literal('stats'), on: z.boolean() }),
+  z.object({ type: z.literal('nowplaying'), on: z.boolean() }),
+  z.object({ type: z.literal('player'), app: z.enum(PLAYERS), op: z.enum(['playpause', 'next', 'previous']) }),
   z.object({ type: z.literal('ping'), t: z.number().optional() }),
 ]);
 export type ClientMessage = z.infer<typeof ClientMessageSchema>;
@@ -121,6 +129,25 @@ export type Stats = {
   cores: number;
 };
 
+export type AppInfo = { name: string };
+
+export type NowPlaying = {
+  app: Player;
+  state: 'playing' | 'paused';
+  title: string;
+  artist: string;
+  album: string;
+  /** Seconds. 0 for live streams. */
+  duration: number;
+  /** Seconds, as of `at`. */
+  position: number;
+  at: number;
+  /** Changes when the track changes. */
+  key: string;
+  /** URL of the cover art served by KDEKO, or null to show the player's app icon. */
+  artwork: string | null;
+};
+
 export type Container = { id: string; name: string; image: string; state: string; status: string; ports: string };
 export type DockerInfo = { available: boolean; error?: string; containers: Container[] };
 
@@ -138,7 +165,8 @@ export type ServerMessage =
   | { type: 'profiles-changed' }
   | { type: 'pairing-changed' }
   | { type: 'pong'; t?: number }
-  | { type: 'session-changed' };
+  | { type: 'session-changed' }
+  | { type: 'nowplaying'; np: NowPlaying | null };
 
 export type Role = 'host' | 'device';
 

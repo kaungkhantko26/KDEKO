@@ -34,6 +34,7 @@ cp "$OUT/app/server/kdeko.mjs" "$RES/app/server/kdeko.mjs"
 step "Compiling Swift ($ARCH)"
 swiftc -O -target "$ARCH-apple-macos13" -o "$APP/Contents/MacOS/KDEKO" macos/KDEKO/main.swift
 swiftc -O -target "$ARCH-apple-macos13" -o "$RES/bin/kdeko-mediakey" macos/mediakey.swift
+swiftc -O -target "$ARCH-apple-macos13" -o "$RES/bin/kdeko-appicon" macos/appicon.swift
 
 step "App icon and Info.plist"
 swift macos/make-icon.swift "$OUT/AppIcon.iconset"
@@ -66,7 +67,7 @@ SIGN=(codesign --force --timestamp=none --sign "$IDENTITY")
 if [[ $IDENTITY != - ]]; then SIGN=(codesign --force --timestamp --options runtime --sign "$IDENTITY"); fi
 # Inside-out: nested executables first, then the bundle.
 [[ -f "$RES/node/bin/node" ]] && "${SIGN[@]}" --entitlements macos/entitlements.plist "$RES/node/bin/node"
-"${SIGN[@]}" "$RES/bin/kdeko-mediakey"
+"${SIGN[@]}" "$RES/bin/kdeko-mediakey" "$RES/bin/kdeko-appicon"
 "${SIGN[@]}" --entitlements macos/entitlements.plist "$APP"
 codesign --verify --strict --deep "$APP"
 

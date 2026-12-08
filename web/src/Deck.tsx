@@ -7,7 +7,8 @@ import type { DeckButton, Page, Profile } from '../../shared/schema.ts';
 import { uid } from './api.ts';
 import { ButtonEditor, typeLabel } from './ButtonEditor.tsx';
 import { active, canEdit, useStore } from './store.ts';
-import { Button, colorVars, Field, Icon, inputClass, Modal } from './ui.tsx';
+import { NowPlayingTile } from './NowPlaying.tsx';
+import { AppIcon, appIconName, Button, colorVars, Field, Icon, inputClass, Modal } from './ui.tsx';
 
 function Tile({ b, editing, onEdit }: { b: DeckButton; editing: boolean; onEdit: () => void }) {
   const run = useStore((s) => s.runs[b.id]);
@@ -40,9 +41,16 @@ function Tile({ b, editing, onEdit }: { b: DeckButton; editing: boolean; onEdit:
           b.size === 2 ? 'aspect-[2/1]' : 'aspect-square'
         } ${isDragging ? 'border-line-strong shadow-popover' : 'border-line hover:bg-hover active:bg-press'} ${editing ? 'cursor-grab touch-none' : ''}`}
       >
-        <span className="flex h-9 w-9 items-center justify-center rounded-md sm:h-10 sm:w-10" style={colorVars(b.color)}>
-          <Icon name={b.icon} size={20} />
-        </span>
+        {appIconName(b.icon) ? (
+          // Real app icons carry their own shape and colour.
+          <span className="-m-0.5 flex h-10 w-10 items-center justify-center sm:h-11 sm:w-11">
+            <AppIcon app={appIconName(b.icon)!} size={44} />
+          </span>
+        ) : (
+          <span className="flex h-9 w-9 items-center justify-center rounded-md sm:h-10 sm:w-10" style={colorVars(b.color)}>
+            <Icon name={b.icon} size={20} />
+          </span>
+        )}
         {stoppable && (
           <span className="absolute inset-x-3 bottom-3 flex items-center gap-1.5 bg-card text-xs text-muted sm:inset-x-3.5 sm:bottom-3.5">
             <Square size={10} fill="currentColor" />
@@ -218,7 +226,11 @@ export function Deck() {
         <SortableContext items={page.buttons.map((b) => b.id)} strategy={rectSortingStrategy}>
           <div className="grid gap-2.5 sm:gap-3" style={{ gridTemplateColumns: `repeat(min(${profile.columns}, var(--deck-max-cols)), minmax(0, 1fr))` }}>
             {page.buttons.map((b) => (
-              <Tile key={b.id} b={b} editing={s.editing} onEdit={() => setEditingButton({ b, isNew: false })} />
+              b.action.type === 'nowplaying' ? (
+                <NowPlayingTile key={b.id} b={b} editing={s.editing} onEdit={() => setEditingButton({ b, isNew: false })} />
+              ) : (
+                <Tile key={b.id} b={b} editing={s.editing} onEdit={() => setEditingButton({ b, isNew: false })} />
+              )
             ))}
             {s.editing && (
               <button

@@ -1,8 +1,24 @@
 import { icons, type LucideProps } from 'lucide-react';
-import { useEffect, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { useEffect, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import type { ColorName } from '../../shared/schema.ts';
 
+/** `app:<Name>` icons are the app's real icon, rendered by the host. */
+export const appIconName = (icon: string) => (icon.startsWith('app:') ? icon.slice(4) : null);
+export const appIconUrl = (app: string) => `/api/apps/icon/${encodeURIComponent(app)}`;
+
+export function AppIcon({ app, size }: { app: string; size: number }) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [app]);
+  if (failed) {
+    const C = icons.AppWindow;
+    return <C size={size * 0.6} strokeWidth={1.75} />;
+  }
+  return <img src={appIconUrl(app)} alt="" width={size} height={size} draggable={false} className="select-none" style={{ width: size, height: size }} onError={() => setFailed(true)} />;
+}
+
 export function Icon({ name, ...props }: { name: string } & LucideProps) {
+  const app = appIconName(name);
+  if (app) return <AppIcon app={app} size={Number(props.size ?? 24)} />;
   // Own-property check: names like "constructor" would otherwise resolve to Object.prototype members and crash rendering.
   const C = Object.hasOwn(icons, name) ? icons[name as keyof typeof icons] : icons.Square;
   return <C strokeWidth={1.75} {...props} />;

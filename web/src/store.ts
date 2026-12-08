@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { DeckButton, Profile, ServerMessage, Session, Stats } from '../../shared/schema.ts';
+import type { DeckButton, NowPlaying, Player, Profile, ServerMessage, Session, Stats } from '../../shared/schema.ts';
 import { api, uid } from './api.ts';
 
 export type View = 'deck' | 'monitor' | 'devices' | 'settings';
@@ -19,6 +19,7 @@ type State = {
   history: Stats[];
   /** WebSocket round trip to the host, in ms. */
   rtt: number | null;
+  nowPlaying: NowPlaying | null;
   runs: Record<string, RunState>;
   toast: { text: string; tone: 'ok' | 'error' | 'info'; id: number } | null;
   theme: Theme;
@@ -37,11 +38,15 @@ type State = {
   setTheme(t: Theme): void;
   connect(): void;
   watchStats(on: boolean): void;
+  /** Reference-counted: each Now Playing card on screen subscribes. */
+  watchNowPlaying(on: boolean): void;
+  player(app: Player, op: 'playpause' | 'next' | 'previous'): void;
 };
 
 let ws: WebSocket | null = null;
 let retry = 0;
 let wantStats = false;
+let npWatchers = 0;
 
 const storedTheme = (() => {
   try {
@@ -73,6 +78,7 @@ export const useStore = create<State>((set, get) => ({
   stats: null,
   history: [],
   rtt: null,
+  nowPlaying: null,
   runs: {},
   toast: null,
   theme: storedTheme,
@@ -152,6 +158,24 @@ export const useStore = create<State>((set, get) => ({
     } catch {}
   },
 
+  watchNowPlaying(on) {
+    npWatchers = Math.max(0, npWatchers + (on ? 1 : -1));
+    if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'nowplaying', on: npWatchers > 0 }));
+  },
+
+  player(app, op) {
+    if (ws?.readyState !== WebSocket.OPEN) return get().notify('Not connected to the host', 'error');
+    navigator.vibrate?.(8);
+    // Optimistic play/pause so the button responds instantly; the next poll corrects it.
+    const np = get().nowPlaying;
+    if (op === 'playpause' && np?.app === app) {
+      const now = Date.now();
+      const position = np.state === 'playing' ? np.position + (now - np.at) / 1000 : np.position;
+      set({ nowPlaying: { ...np, state: np.state === 'playing' ? 'paused' : 'playing', position, at: now } });
+    }
+    ws.send(JSON.stringify({ type: 'player', app, op }));
+  },
+
   watchStats(on) {
     wantStats = on;
     if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'stats', on }));
@@ -168,6 +192,7 @@ export const useStore = create<State>((set, get) => ({
       retry = 0;
       set({ conn: 'online' });
       if (wantStats) sock.send(JSON.stringify({ type: 'stats', on: true }));
+      if (npWatchers > 0) sock.send(JSON.stringify({ type: 'nowplaying', on: true }));
       const sendPing = () => sock.readyState === WebSocket.OPEN && sock.send(JSON.stringify({ type: 'ping', t: performance.now() }));
       sendPing();
       ping = setInterval(sendPing, 10_000);
@@ -193,6 +218,10 @@ export const useStore = create<State>((set, get) => ({
         }
         case 'stats':
           set({ stats: msg.stats, history: [...get().history, msg.stats].slice(-90) });
+          break;
+        case 'nowplaying':
+          // Re-base the position on our clock so progress animates smoothly despite clock skew.
+          set({ nowPlaying: msg.np ? { ...msg.np, at: Date.now() } : null });
           break;
         case 'pong':
           if (msg.t !== undefined) set({ rtt: Math.round(performance.now() - msg.t) });

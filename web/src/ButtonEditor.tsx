@@ -1,10 +1,10 @@
 import { icons } from 'lucide-react';
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { COLORS, HOST_APPROVED_TYPES, type Action, type ActionType, type ColorName, type DeckButton, type DockerInfo, type MacroStep, type StepAction } from '../../shared/schema.ts';
+import { COLORS, HOST_APPROVED_TYPES, type Action, type AppInfo, type ActionType, type ColorName, type DeckButton, type DockerInfo, type MacroStep, type StepAction } from '../../shared/schema.ts';
 import { api } from './api.ts';
 import { useStore } from './store.ts';
-import { Button, colorVars, Field, Icon, inputClass, Modal } from './ui.tsx';
+import { AppIcon, appIconName, Button, colorVars, Field, Icon, inputClass, Modal } from './ui.tsx';
 
 const TYPES: { type: ActionType; label: string }[] = [
   { type: 'app.open', label: 'Open app' },
@@ -20,6 +20,7 @@ const TYPES: { type: ActionType; label: string }[] = [
   { type: 'shell', label: 'Terminal command' },
   { type: 'docker', label: 'Docker container' },
   { type: 'macro', label: 'Macro (several steps)' },
+  { type: 'nowplaying', label: 'Now Playing card' },
   { type: 'none', label: 'Nothing (label only)' },
 ];
 
@@ -51,6 +52,7 @@ function defaults(type: ActionType): Action {
       return { type, op: 'toggle', container: '' };
     case 'macro':
       return { type, stopOnError: true, steps: [{ action: { type: 'app.open', app: '' }, delayMs: 0 }] };
+    case 'nowplaying':
     case 'none':
       return { type };
   }
@@ -59,7 +61,7 @@ function defaults(type: ActionType): Action {
 // ---------- icon picker ----------
 const ICON_NAMES = Object.keys(icons);
 
-function IconPicker({ value, color, onChange }: { value: string; color: ColorName; onChange: (v: string) => void }) {
+function IconPicker({ value, color, app, onChange }: { value: string; color: ColorName; app?: string; onChange: (v: string) => void }) {
   const [q, setQ] = useState('');
   const matches = useMemo(() => {
     const s = q.trim().toLowerCase();
@@ -68,6 +70,17 @@ function IconPicker({ value, color, onChange }: { value: string; color: ColorNam
   return (
     <div className="rounded-md border border-line-strong">
       <input className="h-8 w-full border-b border-line bg-transparent px-2.5 text-sm outline-none placeholder:text-faint" placeholder="Search icons…" value={q} onChange={(e) => setQ(e.target.value)} />
+      {app && (
+        <button
+          type="button"
+          onClick={() => onChange(`app:${app}`)}
+          className={`flex w-full items-center gap-2.5 border-b border-line px-2.5 py-1.5 text-left text-sm hover:bg-hover ${value === `app:${app}` ? 'font-medium' : 'text-muted'}`}
+        >
+          <AppIcon app={app} size={22} />
+          Use the {app} icon
+          {value === `app:${app}` && <span className="ml-auto text-xs text-accent">Selected</span>}
+        </button>
+      )}
       <div className="grid max-h-36 grid-cols-8 gap-0.5 overflow-auto p-1.5">
         {matches.map((n) => (
           <button
@@ -87,6 +100,93 @@ function IconPicker({ value, color, onChange }: { value: string; color: ColorNam
   );
 }
 
+// ---------- installed apps ----------
+let appsCache: Promise<string[]> | null = null;
+const loadApps = () =>
+  (appsCache ??= api<AppInfo[]>('/api/apps')
+    .then((list) => list.map((a) => a.name))
+    .catch(() => {
+      appsCache = null;
+      return [];
+    }));
+
+/** Searchable list of the Mac's installed apps, with their real icons. Free text still works. */
+function AppPicker({ value, onChange, onPick }: { value: string; onChange: (v: string) => void; onPick: (name: string) => void }) {
+  const [apps, setApps] = useState<string[]>([]);
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  useEffect(() => {
+    loadApps().then(setApps);
+  }, []);
+  const exact = apps.includes(value);
+  const matches = useMemo(() => {
+    const s = value.trim().toLowerCase();
+    if (!s || exact) return apps.slice(0, 50);
+    const hits = apps.filter((n) => n.toLowerCase().includes(s));
+    return hits.sort((x, y) => Number(!x.toLowerCase().startsWith(s)) - Number(!y.toLowerCase().startsWith(s))).slice(0, 50);
+  }, [apps, value, exact]);
+  const pick = (n: string) => {
+    onPick(n);
+    setOpen(false);
+  };
+
+  return (
+    <div className="relative">
+      {exact && (
+        <span className="pointer-events-none absolute top-1.5 left-2">
+          <AppIcon app={value} size={20} />
+        </span>
+      )}
+      <input
+        className={`${inputClass} ${exact ? 'pl-9' : ''}`}
+        value={value}
+        placeholder="Search your apps…"
+        role="combobox"
+        aria-expanded={open}
+        aria-autocomplete="list"
+        required
+        onChange={(e) => {
+          onChange(e.target.value);
+          setOpen(true);
+          setActive(0);
+        }}
+        onFocus={() => setOpen(true)}
+        onBlur={() => setTimeout(() => setOpen(false), 120)}
+        onKeyDown={(e) => {
+          if (!open || !matches.length) return;
+          if (e.key === 'ArrowDown') (e.preventDefault(), setActive((i) => Math.min(matches.length - 1, i + 1)));
+          else if (e.key === 'ArrowUp') (e.preventDefault(), setActive((i) => Math.max(0, i - 1)));
+          else if (e.key === 'Enter') (e.preventDefault(), pick(matches[active]));
+          else if (e.key === 'Escape') (e.stopPropagation(), setOpen(false));
+        }}
+      />
+      {open && matches.length > 0 && (
+        <ul role="listbox" className="absolute z-10 mt-1 max-h-60 w-full overflow-auto rounded-md bg-bg p-1 shadow-popover">
+          {matches.map((n, i) => (
+            <li key={n}>
+              <button
+                type="button"
+                role="option"
+                aria-selected={n === value}
+                onMouseDown={(e) => e.preventDefault()}
+                onMouseEnter={() => setActive(i)}
+                onClick={() => pick(n)}
+                className={`flex w-full items-center gap-2.5 rounded px-2 py-1 text-left text-sm ${i === active ? 'bg-hover' : ''}`}
+              >
+                <AppIcon app={n} size={22} />
+                <span className="truncate">{n}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {apps.length > 0 && value.trim() && !exact && !open && (
+        <span className="mt-1 block text-xs text-[var(--c-orange-fg)]">Not found in your Applications folders. It still works if the name is exact.</span>
+      )}
+    </div>
+  );
+}
+
 // ---------- Docker container names, fetched once per editor ----------
 function useContainers(enabled: boolean) {
   const [names, setNames] = useState<string[]>([]);
@@ -100,7 +200,7 @@ function useContainers(enabled: boolean) {
 }
 
 // ---------- action fields (shared by buttons and macro steps) ----------
-function ActionFields({ action, onChange, allowMacro }: { action: Action; onChange: (a: Action) => void; allowMacro: boolean }) {
+function ActionFields({ action, onChange, allowMacro, onAppChosen }: { action: Action; onChange: (a: Action) => void; allowMacro: boolean; onAppChosen?: (name: string) => void }) {
   const role = useStore((s) => s.session?.role);
   const containers = useContainers(action.type === 'docker');
   const a = action;
@@ -112,7 +212,7 @@ function ActionFields({ action, onChange, allowMacro }: { action: Action; onChan
   return (
     <div className="space-y-3">
       <select className={inputClass} aria-label="Action" value={a.type} onChange={(e) => onChange(defaults(e.target.value as ActionType))}>
-        {TYPES.filter((t) => allowMacro || t.type !== 'macro').map((t) => (
+        {TYPES.filter((t) => allowMacro || (t.type !== 'macro' && t.type !== 'nowplaying')).map((t) => (
           <option key={t.type} value={t.type} disabled={role !== 'host' && HOST_APPROVED_TYPES.includes(t.type) && t.type !== a.type}>
             {t.label}
           </option>
@@ -120,8 +220,15 @@ function ActionFields({ action, onChange, allowMacro }: { action: Action; onChan
       </select>
 
       {(a.type === 'app.open' || a.type === 'app.focus' || a.type === 'app.quit') && (
-        <Field label="Application name" hint="As it appears in /Applications, e.g. Safari or Visual Studio Code.">
-          <input className={inputClass} value={a.app} placeholder="Safari" onChange={(e) => set({ app: e.target.value })} required />
+        <Field label="App">
+          <AppPicker
+            value={a.app}
+            onChange={(app) => set({ app })}
+            onPick={(app) => {
+              set({ app });
+              onAppChosen?.(app);
+            }}
+          />
         </Field>
       )}
       {a.type === 'url.open' && (
@@ -287,6 +394,11 @@ function MacroSteps({ macro, onChange }: { macro: Extract<Action, { type: 'macro
 // ---------- editor ----------
 export function ButtonEditor({ initial, isNew, onSave, onDelete, onClose }: { initial: DeckButton; isNew: boolean; onSave: (b: DeckButton) => void; onDelete: () => void; onClose: () => void }) {
   const [b, setB] = useState<DeckButton>(initial);
+  const [apps, setApps] = useState<string[]>([]);
+  useEffect(() => {
+    loadApps().then(setApps);
+  }, []);
+  const chosenApp = 'app' in b.action && apps.includes(b.action.app) ? b.action.app : undefined;
 
   return (
     <Modal title={isNew ? 'New button' : 'Edit button'} onClose={onClose} width={520}>
@@ -298,7 +410,7 @@ export function ButtonEditor({ initial, isNew, onSave, onDelete, onClose }: { in
         }}
       >
         <div className="flex items-end gap-3">
-          <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg" style={colorVars(b.color)}>
+          <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg" style={appIconName(b.icon) ? undefined : colorVars(b.color)}>
             <Icon name={b.icon} size={24} />
           </div>
           <Field label="Label">
@@ -325,7 +437,7 @@ export function ButtonEditor({ initial, isNew, onSave, onDelete, onClose }: { in
         </Field>
 
         <Field label="Icon">
-          <IconPicker value={b.icon} color={b.color} onChange={(icon) => setB({ ...b, icon })} />
+          <IconPicker value={b.icon} color={b.color} app={chosenApp} onChange={(icon) => setB({ ...b, icon })} />
         </Field>
 
         <div>
@@ -333,7 +445,24 @@ export function ButtonEditor({ initial, isNew, onSave, onDelete, onClose }: { in
           <ActionFields
             action={b.action}
             allowMacro
-            onChange={(action) => setB({ ...b, action, confirm: action.type !== b.action.type ? ['shell', 'system'].includes(action.type) || b.confirm : b.confirm })}
+            onChange={(action) =>
+              setB({
+                ...b,
+                action,
+                confirm: action.type !== b.action.type ? ['shell', 'system'].includes(action.type) || b.confirm : b.confirm,
+                // The Now Playing card needs the width.
+                ...(action.type === 'nowplaying' && b.action.type !== 'nowplaying' ? { size: 2 as const, label: b.label || 'Now Playing', icon: 'Music' } : {}),
+              })
+            }
+            onAppChosen={(name) =>
+              // Picking an app fills in the label and uses the app's own icon, unless you've chosen your own.
+              setB((prev) => ({
+                ...prev,
+                // Keep a custom label; replace an empty one or one that's just another app's name.
+                label: prev.label.trim() && !apps.includes(prev.label) ? prev.label : name,
+                icon: prev.icon === 'Square' || prev.icon.startsWith('app:') ? `app:${name}` : prev.icon,
+              }))
+            }
           />
         </div>
 

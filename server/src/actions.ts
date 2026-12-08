@@ -1,83 +1,13 @@
-import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Action, Container, DockerInfo } from '../../shared/schema.ts';
-import { dataDir } from './db.ts';
-
-// Launched from Finder or launchd, PATH may lack Homebrew and Docker Desktop.
-for (const p of ['/opt/homebrew/bin', '/usr/local/bin', '/Applications/Docker.app/Contents/Resources/bin']) {
-  if (!(process.env.PATH ?? '').split(':').includes(p)) process.env.PATH = `${process.env.PATH ?? '/usr/bin:/bin'}:${p}`;
-}
+import { expandHome, osa, q, run, swiftHelper } from './proc.ts';
 
 export type RunContext = {
   signal: AbortSignal;
   onProgress?: (step: number, total: number) => void;
 };
-
-type Out = { stdout: string; stderr: string };
-const MAX_OUT = 512 * 1024;
-
-/**
- * Runs a process. With `group`, it gets its own process group so stopping it also stops
- * whatever it started (dev servers, watchers).
- */
-function run(cmd: string, args: string[], opts: { timeout?: number; cwd?: string; signal?: AbortSignal; group?: boolean } = {}): Promise<Out> {
-  return new Promise((resolve, reject) => {
-    if (opts.signal?.aborted) return reject(new Error('Stopped'));
-    const child = spawn(cmd, args, { cwd: opts.cwd, detached: !!opts.group, stdio: ['ignore', 'pipe', 'pipe'] });
-    let stdout = '';
-    let stderr = '';
-    let reason: 'stopped' | 'timeout' | null = null;
-    child.stdout.on('data', (d) => (stdout = (stdout + d).slice(-MAX_OUT)));
-    child.stderr.on('data', (d) => (stderr = (stderr + d).slice(-MAX_OUT)));
-
-    const kill = (why: 'stopped' | 'timeout') => {
-      reason = why;
-      try {
-        if (opts.group && child.pid) process.kill(-child.pid, 'SIGTERM');
-        else child.kill('SIGTERM');
-      } catch {}
-    };
-    const timer = setTimeout(() => kill('timeout'), opts.timeout ?? 10_000);
-    const onAbort = () => kill('stopped');
-    opts.signal?.addEventListener('abort', onAbort, { once: true });
-    const done = () => {
-      clearTimeout(timer);
-      opts.signal?.removeEventListener('abort', onAbort);
-    };
-
-    child.on('error', (e) => {
-      done();
-      reject(e);
-    });
-    child.on('close', (code) => {
-      done();
-      if (reason === 'stopped') reject(new Error('Stopped'));
-      else if (reason === 'timeout') reject(new Error('Timed out'));
-      else if (code !== 0) reject(new Error((stderr || stdout || `Exited with code ${code}`).trim().slice(-500)));
-      else resolve({ stdout, stderr });
-    });
-  });
-}
-
-/** AppleScript string literal. */
-const q = (s: string) => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
-
-async function osa(script: string, signal?: AbortSignal): Promise<string> {
-  try {
-    return (await run('osascript', ['-e', script], { signal })).stdout.trim();
-  } catch (e) {
-    const m = (e as Error).message;
-    if (/not allowed|1002|-1719|-25211|assistive/i.test(m)) {
-      throw new Error('macOS blocked this. Allow the app running KDEKO in System Settings → Privacy & Security → Accessibility.');
-    }
-    throw e;
-  }
-}
-
-const expandHome = (p: string) => (p === '~' || p.startsWith('~/') ? join(homedir(), p.slice(1)) : p);
 
 // ---------- keyboard ----------
 const MODS: Record<string, string> = {
@@ -108,39 +38,8 @@ export function keysScript(combo: string): string {
 
 // ---------- media keys (Swift helper) ----------
 const MEDIA_KEY = { playpause: 16, next: 17, previous: 18 } as const;
-const SWIFT_SRC = `import Cocoa
-let key = Int(CommandLine.arguments[1])!
-for down in [true, false] {
-  let flags = NSEvent.ModifierFlags(rawValue: down ? 0xa00 : 0xb00)
-  let data1 = (key << 16) | ((down ? 0xa : 0xb) << 8)
-  let ev = NSEvent.otherEvent(with: .systemDefined, location: .zero, modifierFlags: flags, timestamp: 0,
-    windowNumber: 0, context: nil, subtype: 8, data1: data1, data2: -1)
-  ev?.cgEvent?.post(tap: .cghidEventTap)
-}
-`;
-let helper: Promise<string | null> | null = null;
-function mediaHelper(): Promise<string | null> {
-  helper ??= (async () => {
-    const dir = join(dataDir, 'bin');
-    // The packaged app ships a prebuilt helper.
-    const shipped = process.env.KDEKO_MEDIAKEY_BIN;
-    if (shipped && existsSync(shipped)) return shipped;
-    const bin = join(dir, 'kdeko-mediakey');
-    if (existsSync(bin)) return bin;
-    try {
-      mkdirSync(dir, { recursive: true });
-      writeFileSync(join(dir, 'mediakey.swift'), SWIFT_SRC);
-      await run('swiftc', ['-O', join(dir, 'mediakey.swift'), '-o', bin], { timeout: 120_000 });
-      return bin;
-    } catch {
-      return null; // no Swift toolchain; fall back to AppleScript
-    }
-  })();
-  return helper;
-}
-
 async function media(op: keyof typeof MEDIA_KEY): Promise<string> {
-  const bin = await mediaHelper();
+  const bin = await swiftHelper('mediakey');
   if (bin) {
     await run(bin, [String(MEDIA_KEY[op])]);
     return '';
@@ -256,6 +155,8 @@ export async function execute(action: Action, ctx: RunContext): Promise<string> 
     }
     case 'docker':
       return docker(action.op, action.container, signal);
+    case 'nowplaying':
+      return ''; // a live card; its controls use their own messages
     case 'macro': {
       const total = action.steps.length;
       let last = '';

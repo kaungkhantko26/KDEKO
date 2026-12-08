@@ -67,6 +67,11 @@ test/                 security test suite (node:test against a live server)
 - **Monitor**: CPU, memory, download and upload with 3-minute sparklines (hover or touch for a readout), plus uptime, load average, storage and the WebSocket round-trip time. Stats are only collected while a page is watching.
 - Terminal commands and file paths inside macro steps follow the same host-approval rule as single buttons.
 
+## Apps and Now Playing
+
+- **App picker**: "Open app", "Switch to app" and "Quit app" buttons pick from the apps installed on the Mac, searchable and shown with their real icons. Buttons can use an app's own icon (`app:<Name>`). Icons are rendered once on the Mac by a small Swift helper and cached in the data folder.
+- **Now Playing card**: a wide tile showing what Music or Spotify is playing, with progress and previous / play-pause / next. Music cover art is read locally; Spotify art is online-only, so the card shows the Spotify icon instead. KDEKO only checks players that are running, and only while a card is on screen. The first time, macOS asks to let KDEKO control Music or Spotify.
+
 ## Not built yet (PRD phase 5)
 
 Local HTTPS, Windows/Linux, plugin SDK, OBS and home automation integrations.

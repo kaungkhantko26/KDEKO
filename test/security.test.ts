@@ -153,6 +153,16 @@ test('LAN clients without a session get nothing', async () => {
   assert.equal((await socket(LAN).closed).code, 4401);
 });
 
+test('app icons and artwork need a session and only resolve installed apps', async () => {
+  assert.equal((await http('/api/apps', { host: LAN })).status, 401);
+  assert.equal((await http('/api/apps/icon/Music', { host: LAN })).status, 401);
+  assert.equal((await http('/api/nowplaying/artwork', { host: LAN })).status, 401);
+  for (const name of ['..%2F..%2F..%2Fetc%2Fpasswd', '%2FSystem%2FApplications%2FMusic.app', 'No%20Such%20App%20Here']) {
+    assert.equal((await http(`/api/apps/icon/${name}`)).status, 404, name);
+  }
+  assert.ok(Array.isArray((await http('/api/apps')).json));
+});
+
 test('pairing issues an HttpOnly SameSite=Strict cookie and the code is single use', async () => {
   const code = await pairingCode();
   const r = await api('/api/pair', { host: LAN, body: { code, name: 'Test phone' } });

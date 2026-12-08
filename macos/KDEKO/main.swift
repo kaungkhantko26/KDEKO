@@ -53,7 +53,7 @@ final class Server {
         var env = ProcessInfo.processInfo.environment
         env["KDEKO_SUPERVISED"] = "1"
         env["KDEKO_WEB_DIR"] = res.appendingPathComponent("app/web").path
-        env["KDEKO_MEDIAKEY_BIN"] = res.appendingPathComponent("bin/kdeko-mediakey").path
+        env["KDEKO_BIN_DIR"] = res.appendingPathComponent("bin").path
         env["NODE_ENV"] = "production"
         p.environment = env
 

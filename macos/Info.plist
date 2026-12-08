@@ -27,7 +27,7 @@
   <key>NSHumanReadableCopyright</key>
   <string>Your device. Your control.</string>
   <key>NSAppleEventsUsageDescription</key>
-  <string>KDEKO controls apps, volume and keyboard shortcuts when you press buttons on your paired devices.</string>
+  <string>KDEKO controls apps, Music, Spotify, volume and keyboard shortcuts when you press buttons on your paired devices.</string>
   <key>NSLocalNetworkUsageDescription</key>
   <string>KDEKO serves its control deck to your phones and tablets on the local network.</string>
 </dict>
