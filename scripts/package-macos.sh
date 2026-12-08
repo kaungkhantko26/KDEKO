@@ -67,7 +67,7 @@ step "Signing ($([[ $IDENTITY == - ]] && echo ad-hoc || echo "$IDENTITY"))"
 SIGN=(codesign --force --timestamp=none --sign "$IDENTITY")
 if [[ $IDENTITY != - ]]; then SIGN=(codesign --force --timestamp --options runtime --sign "$IDENTITY"); fi
 # Inside-out: nested executables first, then the bundle.
-[[ -f "$RES/node/bin/node" ]] && "${SIGN[@]}" --entitlements macos/entitlements.plist "$RES/node/bin/node"
+if [[ -f "$RES/node/bin/node" ]]; then "${SIGN[@]}" --entitlements macos/entitlements.plist "$RES/node/bin/node"; fi
 "${SIGN[@]}" "$RES/bin/kdeko-mediakey" "$RES/bin/kdeko-appicon" "$RES/bin/kdeko-apps"
 "${SIGN[@]}" --entitlements macos/entitlements.plist "$APP"
 codesign --verify --strict --deep "$APP"
@@ -76,9 +76,16 @@ step "Creating DMG"
 mkdir -p "$OUT/dmg"
 cp -R "$APP" "$OUT/dmg/"
 ln -s /Applications "$OUT/dmg/Applications"
-hdiutil create -quiet -volname "KDEKO $VERSION" -srcfolder "$OUT/dmg" -ov -format UDZO "$DMG"
+# hdiutil intermittently fails with "Resource busy" (notably on CI runners), so retry a few times.
+for attempt in 1 2 3 4 5; do
+  if hdiutil create -volname "KDEKO $VERSION" -srcfolder "$OUT/dmg" -ov -format UDZO "$DMG" >"$OUT/hdiutil.log" 2>&1; then break; fi
+  echo "hdiutil attempt $attempt failed: $(tail -1 "$OUT/hdiutil.log")"
+  [[ $attempt == 5 ]] && { cat "$OUT/hdiutil.log" >&2; exit 1; }
+  sleep $((attempt * 3))
+done
+rm -f "$OUT/hdiutil.log"
 rm -rf "$OUT/dmg"
-[[ $IDENTITY != - ]] && codesign --force --sign "$IDENTITY" "$DMG"
+if [[ $IDENTITY != - ]]; then codesign --force --sign "$IDENTITY" "$DMG"; fi
 
 if [[ -n "${NOTARY_PROFILE:-}" ]]; then
   step "Notarizing"
