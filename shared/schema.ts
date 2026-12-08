@@ -131,6 +131,23 @@ export type Stats = {
 
 export type AppInfo = { name: string };
 
+/** An app open in the Dock. `iconName` is its bundle name, for /api/apps/icon. */
+export type OpenApp = { pid: number; name: string; iconName: string; bundleId: string; active: boolean; hidden: boolean; launched: number };
+
+export type StorageItem = {
+  id: string;
+  name: string;
+  description: string;
+  /** Display path, with ~ for the home folder. */
+  path: string;
+  bytes: number | null;
+  scanning: boolean;
+  error?: string;
+  /** Who may clean it: any paired device, only the Mac, or nobody (info only). */
+  clean: 'any' | 'host' | null;
+};
+export type StorageInfo = { total: number; free: number; items: StorageItem[]; scannedAt: number | null };
+
 export type NowPlaying = {
   app: Player;
   state: 'playing' | 'paused';

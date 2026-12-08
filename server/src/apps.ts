@@ -2,8 +2,8 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
-import type { NowPlaying, Player } from '../../shared/schema.ts';
+import { basename, join } from 'node:path';
+import type { NowPlaying, OpenApp, Player } from '../../shared/schema.ts';
 import { dataDir } from './db.ts';
 import { osa, q, run, swiftHelper } from './proc.ts';
 
@@ -53,7 +53,9 @@ export function installedApps(): App[] {
   return apps;
 }
 
-const findApp = (name: string) => installedApps().find((a) => a.name === name);
+// Open apps outside the scanned folders (e.g. run from Downloads) can still show their icons.
+let openAppPaths: App[] = [];
+const findApp = (name: string) => installedApps().find((a) => a.name === name) ?? openAppPaths.find((a) => a.name === name);
 export const isInstalled = (name: string) => !!findApp(name);
 
 const iconJobs = new Map<string, Promise<string | null>>();
@@ -90,6 +92,38 @@ export function appIcon(name: string): Promise<string | null> {
     iconJobs.set(file, job);
   }
   return job;
+}
+
+// ---------- open apps ----------
+type RawOpenApp = { pid: number; name: string; bundleId: string; path: string; active: boolean; hidden: boolean; launched: number };
+
+/** Apps open in the Dock, frontmost first. Null if the native helper is unavailable. */
+export async function openApps(): Promise<OpenApp[] | null> {
+  const bin = await swiftHelper('apps');
+  if (!bin) return null;
+  const raw = JSON.parse((await run(bin, ['list'], { timeout: 8000 })).stdout) as RawOpenApp[];
+  openAppPaths = raw.filter((a) => a.path).map((a) => ({ name: basename(a.path, '.app'), path: a.path }));
+  return raw
+    .map((a) => ({ pid: a.pid, name: a.name, iconName: a.path ? basename(a.path, '.app') : a.name, bundleId: a.bundleId, active: a.active, hidden: a.hidden, launched: Math.round(a.launched * 1000) }))
+    .sort((a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+}
+
+/**
+ * Switches to, quits or force-quits an open app. The pid must belong to an app in the current
+ * list, so this can't be aimed at background processes.
+ */
+export async function appCommand(pid: number, op: 'activate' | 'quit' | 'forcequit'): Promise<string> {
+  const apps = await openApps();
+  if (!apps) throw Object.assign(new Error('The open-apps helper is unavailable (needs the Swift toolchain when running from source).'), { status: 503 });
+  const app = apps.find((a) => a.pid === pid);
+  if (!app) throw Object.assign(new Error("That isn't an open app (it may have quit)."), { status: 404 });
+  const bin = (await swiftHelper('apps'))!;
+  try {
+    await run(bin, [op, String(pid)], { timeout: 8000 });
+  } catch {
+    throw Object.assign(new Error(`${app.name} didn't respond.`), { status: 409 });
+  }
+  return app.name;
 }
 
 // ---------- Now Playing ----------

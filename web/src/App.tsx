@@ -1,7 +1,9 @@
-import { Activity, LayoutGrid, Loader2, Menu, Settings as SettingsIcon, Smartphone } from 'lucide-react';
+import { Activity, AppWindow, HardDrive, LayoutGrid, Loader2, Menu, Settings as SettingsIcon, Smartphone } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Deck } from './Deck.tsx';
+import { Apps } from './Apps.tsx';
 import { Devices } from './Devices.tsx';
+import { Storage } from './Storage.tsx';
 import { Monitor, rate } from './Monitor.tsx';
 import { Pair } from './Pair.tsx';
 import { Settings } from './Settings.tsx';
@@ -107,6 +109,8 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
       </div>
       <div className="space-y-px">
         <NavItem icon={<Activity size={15} />} label="Monitor" on={s.view === 'monitor'} onClick={() => go('monitor')} />
+        <NavItem icon={<AppWindow size={15} />} label="Apps" on={s.view === 'apps'} onClick={() => go('apps')} />
+        <NavItem icon={<HardDrive size={15} />} label="Storage" on={s.view === 'storage'} onClick={() => go('storage')} />
         {s.session?.role === 'host' && <NavItem icon={<Smartphone size={15} />} label="Devices" on={s.view === 'devices'} onClick={() => go('devices')} />}
         <NavItem icon={<SettingsIcon size={15} />} label="Settings" on={s.view === 'settings'} onClick={() => go('settings')} />
       </div>
@@ -148,7 +152,7 @@ export function App() {
   if (!s.session.role) return <Pair />;
 
   const profile = active(s);
-  const main = s.view === 'monitor' ? <Monitor /> : s.view === 'devices' ? <Devices /> : s.view === 'settings' ? <Settings /> : <Deck />;
+  const main = s.view === 'apps' ? <Apps /> : s.view === 'storage' ? <Storage /> : s.view === 'monitor' ? <Monitor /> : s.view === 'devices' ? <Devices /> : s.view === 'settings' ? <Settings /> : <Deck />;
   const dot = s.conn === 'online' ? 'bg-ok' : s.conn === 'connecting' ? 'bg-[var(--c-yellow-fg)]' : 'bg-danger';
 
   return (

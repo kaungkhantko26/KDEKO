@@ -34,6 +34,7 @@ macOS asks the first time a button needs a permission. To set them up in advance
 |---|---|---|
 | Keyboard shortcuts, brightness, lock screen, media keys | Accessibility | System Settings → Privacy & Security → Accessibility → enable **KDEKO** |
 | Quit or switch apps, Now Playing for Music and Spotify | Automation | Approve the prompt the first time; manage under Privacy & Security → Automation |
+| Storage sizes for Downloads | Files and Folders | Allow the prompt the first time you open Storage |
 | Phones connecting | Local Network | Allow the prompt; if it was denied, enable KDEKO under Privacy & Security → Local Network |
 
 If a button shows "macOS blocked this", the Accessibility toggle is missing. Turn it off and on again after updating KDEKO.

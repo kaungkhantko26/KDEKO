@@ -24,7 +24,8 @@ import {
 } from '../../shared/schema.ts';
 import { claimRequest, createRequest, currentCode, decideRequest, pairWithCode, pendingRequests, rateLimit, resolveSession, rotateCode } from './auth.ts';
 import { docker, execute, listContainers } from './actions.ts';
-import { appIcon, artwork, installedApps, nowPlaying, playerControl } from './apps.ts';
+import { appCommand, appIcon, artwork, installedApps, nowPlaying, openApps, playerControl } from './apps.ts';
+import { cleanItem, findItem, reveal, scan, storageInfo } from './storage.ts';
 import { dataDir, devices, getSetting, log, profiles, recentLogs, setSetting } from './db.ts';
 import { allowedHostnames, findPort, hostnameOf, isPrivateAddress, lanAddresses, normalizeIp } from './net.ts';
 
@@ -376,6 +377,59 @@ app.get('/api/apps/icon/:name', { preHandler: requireAuth }, async (req, reply) 
   const file = await appIcon((req.params as { name: string }).name);
   if (!file) return reply.code(404).send({ error: 'No icon' });
   return reply.type('image/png').header('cache-control', 'private, max-age=86400').send(readFileSync(file));
+});
+
+// ---------- open apps ----------
+const httpError = (reply: FastifyReply, e: unknown) => reply.code((e as { status?: number }).status ?? 500).send({ error: (e as Error).message });
+
+app.get('/api/open-apps', { preHandler: requireAuth }, async () => {
+  const apps = await openApps().catch(() => null);
+  return { available: apps !== null, apps: apps ?? [] };
+});
+app.post('/api/open-apps/:pid', { preHandler: requireAuth }, async (req, reply) => {
+  const pid = parse(z.coerce.number().int().positive(), (req.params as { pid: string }).pid, reply);
+  const body = parse(z.object({ op: z.enum(['activate', 'quit', 'forcequit']), confirm: z.boolean().optional() }), req.body, reply);
+  if (pid === undefined || !body) return;
+  if (body.op === 'forcequit' && body.confirm !== true) return reply.code(400).send({ error: 'Force quit needs confirmation' });
+  if (!rateLimit(`apps:${actor(req.session)}`, 10, 10_000)) return reply.code(429).send({ error: 'Slow down' });
+  try {
+    const name = await appCommand(pid, body.op);
+    if (body.op !== 'activate') log('info', 'apps', `${who(req.session)} ${body.op === 'quit' ? 'quit' : 'force quit'} ${name}`);
+    return { name };
+  } catch (e) {
+    return httpError(reply, e);
+  }
+});
+
+// ---------- storage ----------
+app.get('/api/storage', { preHandler: requireAuth }, async (req) => {
+  scan((req.query as { refresh?: string }).refresh === '1');
+  return storageInfo();
+});
+let cleaning = false;
+app.post('/api/storage/:id/clean', { preHandler: requireAuth }, async (req, reply) => {
+  const item = findItem((req.params as { id: string }).id);
+  if (!item) return reply.code(404).send({ error: 'Unknown item' });
+  const body = parse(z.object({ confirm: z.literal(true) }), req.body, reply);
+  if (!body) return;
+  if (!item.clean) return reply.code(400).send({ error: "KDEKO doesn't clean this." });
+  // Permanent deletions (the Trash) are only allowed from the Mac itself.
+  if (item.clean === 'host' && req.session.role !== 'host') return reply.code(403).send({ error: `Empty the ${item.name} on your Mac.` });
+  if (cleaning) return reply.code(409).send({ error: 'Already cleaning; try again in a moment.' });
+  cleaning = true;
+  try {
+    return await cleanItem(item, who(req.session));
+  } catch (e) {
+    return httpError(reply, e);
+  } finally {
+    cleaning = false;
+  }
+});
+app.post('/api/storage/:id/reveal', { preHandler: requireAuth }, async (req, reply) => {
+  const item = findItem((req.params as { id: string }).id);
+  if (!item) return reply.code(404).send({ error: 'Unknown item' });
+  await reveal(item);
+  return { ok: true };
 });
 
 // ---------- Now Playing (polled only while a card is on screen) ----------

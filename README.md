@@ -72,6 +72,11 @@ test/                 security test suite (node:test against a live server)
 - **App picker**: "Open app", "Switch to app" and "Quit app" buttons pick from the apps installed on the Mac, searchable and shown with their real icons. Buttons can use an app's own icon (`app:<Name>`). Icons are rendered once on the Mac by a small Swift helper and cached in the data folder.
 - **Now Playing card**: a wide tile showing what Music or Spotify is playing, with progress and previous / play-pause / next. Music cover art is read locally; Spotify art is online-only, so the card shows the Spotify icon instead. KDEKO only checks players that are running, and only while a card is on screen. The first time, macOS asks to let KDEKO control Music or Spotify.
 
+## Open apps and storage
+
+- **Apps** lists what's open in the Dock, with real icons and the app in front marked. Switch to it, Quit it (like ⌘Q, so it can ask to save) or Force quit it (after a confirmation). Only Dock apps can be targeted: requests for any other process ID are refused.
+- **Storage** shows free space and what's using it: Trash, app caches, logs, Xcode build data, the npm cache and Downloads. It can clean the items apps recreate themselves, after a confirmation. Downloads are never deleted. Emptying the Trash is permanent, so it only works from the Mac itself. The size scan runs in the background and is cached for 5 minutes.
+
 ## Not built yet (PRD phase 5)
 
 Local HTTPS, Windows/Linux, plugin SDK, OBS and home automation integrations.

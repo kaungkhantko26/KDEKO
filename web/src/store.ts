@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import type { DeckButton, NowPlaying, Player, Profile, ServerMessage, Session, Stats } from '../../shared/schema.ts';
 import { api, uid } from './api.ts';
 
-export type View = 'deck' | 'monitor' | 'devices' | 'settings';
+export type View = 'deck' | 'monitor' | 'apps' | 'storage' | 'devices' | 'settings';
 export type RunState = { status: 'running' | 'ok' | 'error'; message?: string; at: number; runId: string; progress?: { step: number; total: number } };
 export type Theme = 'system' | 'light' | 'dark';
 
@@ -59,7 +59,7 @@ const storedTheme = (() => {
 /** `#monitor`, `#devices` or `#settings` open that page (used by the menu bar app). */
 const viewFromHash = (): View | null => {
   const h = location.hash.slice(1);
-  return h === 'monitor' || h === 'devices' || h === 'settings' || h === 'deck' ? h : null;
+  return (['deck', 'monitor', 'apps', 'storage', 'devices', 'settings'] as const).find((v) => v === h) ?? null;
 };
 
 /** The host can always edit; devices only when the host allows it in Settings. */

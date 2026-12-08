@@ -85,7 +85,7 @@ const helpers = new Map<string, Promise<string | null>>();
  * Path to a compiled helper. The packaged app ships them in KDEKO_BIN_DIR; from source they are
  * compiled on first use into the data folder (needs the Swift toolchain). Null if unavailable.
  */
-export function swiftHelper(name: 'mediakey' | 'appicon'): Promise<string | null> {
+export function swiftHelper(name: 'mediakey' | 'appicon' | 'apps'): Promise<string | null> {
   let p = helpers.get(name);
   if (!p) {
     p = (async () => {

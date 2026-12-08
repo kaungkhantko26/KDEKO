@@ -3,7 +3,7 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -80,7 +80,8 @@ let deviceCookie = '';
 
 before(async () => {
   server = spawn(process.execPath, ['--import', 'tsx', 'server/src/index.ts'], {
-    env: { ...process.env, PORT: String(PORT), KDEKO_DATA: dataDir, KDEKO_SUPERVISED: '1', KDEKO_WEB_DIR: join(process.cwd(), 'web', 'dist') },
+    // HOME points at the temp folder so storage cleaning can never touch real files.
+    env: { ...process.env, HOME: dataDir, PORT: String(PORT), KDEKO_DATA: dataDir, KDEKO_SUPERVISED: '1', KDEKO_WEB_DIR: join(process.cwd(), 'web', 'dist') },
     stdio: ['pipe', 'pipe', 'inherit'],
   });
   await new Promise<void>((resolve, reject) => {
@@ -204,6 +205,35 @@ test('devices cannot use host-only endpoints', async () => {
     const r = await asDevice(deviceCookie, path, { method, body });
     assert.equal(r.status, 403, `${method} ${path}`);
   }
+});
+
+test('only open Dock apps can be switched or quit, and force quit needs confirmation', async () => {
+  assert.equal((await api('/api/open-apps/1', { body: { op: 'forcequit' } })).status, 400, 'force quit without confirm');
+  assert.equal((await api('/api/open-apps/abc', { body: { op: 'quit' } })).status, 400);
+  assert.equal((await api(`/api/open-apps/${process.pid}`, { body: { op: 'kill' } })).status, 400);
+  // launchd and this test process aren't Dock apps; 503 when the native helper can't be built.
+  for (const pid of [1, process.pid]) assert.ok([404, 503].includes((await api(`/api/open-apps/${pid}`, { body: { op: 'quit' } })).status), `pid ${pid}`);
+  assert.equal((await http('/api/open-apps', { host: LAN })).status, 401);
+});
+
+test('storage cleaning is limited to safe locations, needs confirmation, and the Trash is Mac-only', async () => {
+  const caches = join(dataDir, 'Library', 'Caches');
+  mkdirSync(join(caches, 'com.example.app'), { recursive: true });
+  writeFileSync(join(caches, 'com.example.app', 'blob.bin'), 'x'.repeat(4096));
+  mkdirSync(join(dataDir, 'Downloads'), { recursive: true });
+  writeFileSync(join(dataDir, 'Downloads', 'keep.txt'), 'keep');
+
+  assert.equal((await asDevice(deviceCookie, '/api/storage/trash/clean', { body: { confirm: true } })).status, 403, 'device emptying Trash');
+  assert.equal((await asDevice(deviceCookie, '/api/storage/caches/clean', { body: {} })).status, 400, 'no confirmation');
+  assert.equal((await asDevice(deviceCookie, '/api/storage/downloads/clean', { body: { confirm: true } })).status, 400, 'downloads is review-only');
+  assert.equal((await asDevice(deviceCookie, '/api/storage/..%2F..%2Fetc/clean', { body: { confirm: true } })).status, 404);
+  assert.equal((await http('/api/storage', { host: LAN })).status, 401);
+
+  const r = await asDevice(deviceCookie, '/api/storage/caches/clean', { body: { confirm: true } });
+  assert.equal(r.status, 200);
+  assert.deepEqual(readdirSync(caches), [], 'cache contents removed');
+  assert.ok(existsSync(caches), 'the folder itself is kept');
+  assert.ok(existsSync(join(dataDir, 'Downloads', 'keep.txt')), 'other folders untouched');
 });
 
 const profileWith = (action: unknown, confirm = false) => ({
