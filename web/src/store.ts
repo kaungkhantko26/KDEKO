@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import type { DeckButton, NowPlaying, Player, Profile, ServerMessage, Session, Stats } from '../../shared/schema.ts';
 import { api, uid } from './api.ts';
 
-export type View = 'deck' | 'monitor' | 'apps' | 'storage' | 'devices' | 'settings';
+export type View = 'deck' | 'monitor' | 'apps' | 'storage' | 'capture' | 'devices' | 'settings';
 export type RunState = { status: 'running' | 'ok' | 'error'; message?: string; at: number; runId: string; progress?: { step: number; total: number } };
 export type Theme = 'system' | 'light' | 'dark';
 
@@ -26,6 +26,7 @@ type State = {
   pairingVersion: number;
   /** A newer KDEKO the Mac app found, or null. */
   update: string | null;
+  capture: { live: boolean; label: string | null };
 
   loadSession(): Promise<void>;
   loadProfiles(): Promise<void>;
@@ -47,6 +48,22 @@ type State = {
 };
 
 let ws: WebSocket | null = null;
+
+// Low-level socket access for features with their own protocol (live capture).
+type Listener = (msg: ServerMessage) => void;
+const listeners = new Map<string, Set<Listener>>();
+/** Subscribes to one server message type; returns an unsubscribe function. */
+export function onServer(type: ServerMessage['type'], fn: Listener): () => void {
+  if (!listeners.has(type)) listeners.set(type, new Set());
+  listeners.get(type)!.add(fn);
+  return () => listeners.get(type)!.delete(fn);
+}
+/** Sends a message if connected; returns whether it was sent. */
+export function wsSend(msg: unknown): boolean {
+  if (ws?.readyState !== WebSocket.OPEN) return false;
+  ws.send(JSON.stringify(msg));
+  return true;
+}
 let retry = 0;
 let wantStats = false;
 let npWatchers = 0;
@@ -62,7 +79,7 @@ const storedTheme = (() => {
 /** `#monitor`, `#devices` or `#settings` open that page (used by the menu bar app). */
 const viewFromHash = (): View | null => {
   const h = location.hash.slice(1);
-  return (['deck', 'monitor', 'apps', 'storage', 'devices', 'settings'] as const).find((v) => v === h) ?? null;
+  return (['deck', 'monitor', 'apps', 'storage', 'capture', 'devices', 'settings'] as const).find((v) => v === h) ?? null;
 };
 
 /** The host can always edit; devices only when the host allows it in Settings. */
@@ -101,6 +118,7 @@ export const useStore = create<State>((set, get) => ({
   theme: storedTheme,
   pairingVersion: 0,
   update: null,
+  capture: { live: false, label: null },
 
   async loadSession() {
     const session = await api<Session>('/api/session').catch(() => ({ role: null }) as Session);
@@ -224,6 +242,8 @@ export const useStore = create<State>((set, get) => ({
     };
     sock.onmessage = (ev) => {
       const msg = JSON.parse(ev.data) as ServerMessage;
+      if (msg.type === 'capture-state') set({ capture: { live: msg.live, label: msg.label } });
+      listeners.get(msg.type)?.forEach((fn) => fn(msg));
       switch (msg.type) {
         case 'result': {
           const entry: RunState = { status: msg.status, message: msg.message, at: Date.now(), runId: msg.runId, progress: msg.progress };

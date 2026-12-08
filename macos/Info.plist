@@ -35,6 +35,10 @@
     <key>NSAllowsLocalNetworking</key>
     <true/>
   </dict>
+  <key>NSCameraUsageDescription</key>
+  <string>KDEKO shows your capture card (for example a PS5 through an HDMI capture card) and can share it with your iPhone and iPad. macOS treats capture cards as cameras.</string>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>KDEKO can include your capture card's HDMI sound when sharing it with your iPhone and iPad.</string>
   <key>NSLocalNetworkUsageDescription</key>
   <string>KDEKO serves its control deck to your phones and tablets on the local network.</string>
 </dict>

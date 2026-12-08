@@ -79,6 +79,12 @@ test/                 security test suite (node:test against a live server)
 - **Apps** lists what's open in the Dock, with real icons and the app in front marked. Switch to it, Quit it (like ⌘Q, so it can ask to save) or Force quit it (after a confirmation). Only Dock apps can be targeted: requests for any other process ID are refused.
 - **Storage** shows free space and what's using it: Trash, app caches, logs, Xcode build data, the npm cache and Downloads. It can clean the items apps recreate themselves, after a confirmation. Downloads are never deleted. Emptying the Trash is permanent, so it only works from the Mac itself. The size scan runs in the background and is cached for 5 minutes.
 
+## Capture (PS5 and other HDMI sources)
+
+- **Capture** shows a USB HDMI capture card (the kind CapPS uses; macOS lists it as a camera) in the Mac app, and **Share to devices** streams it live to KDEKO on iPhone and iPad over Wi-Fi with WebRTC. Video goes peer-to-peer from the Mac to each device and never leaves the network; KDEKO's server only relays the connection setup. Expect roughly 0.1–0.2 s of delay: good for watching, but play competitively in CapPS.
+- Choose 720p60, 1080p60 or 1080p30, and optionally the card's HDMI sound. On the device: tap to unmute, full screen.
+- If CapPS is installed, **Add CapPS controls** puts a CapPS page on the deck: open CapPS, Competitive / Balanced / Quality / Extreme, full screen, overlay, controls and screenshot. Each button brings CapPS to the front and sends its shortcut.
+
 ## Not built yet (PRD phase 5)
 
 Local HTTPS, Windows/Linux, plugin SDK, OBS and home automation integrations.

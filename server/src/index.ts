@@ -105,7 +105,7 @@ function parse<T>(schema: z.ZodType<T>, data: unknown, reply: FastifyReply): T |
 }
 
 // ---------- realtime ----------
-type Client = { ws: WebSocket; session: Session; stats: boolean; np: boolean };
+type Client = { id: string; ws: WebSocket; session: Session; stats: boolean; np: boolean; watching: boolean };
 const clients = new Set<Client>();
 function send(c: Client, msg: ServerMessage) {
   if (c.ws.readyState === c.ws.OPEN) c.ws.send(JSON.stringify(msg));
@@ -474,6 +474,17 @@ app.post('/api/docker/containers/:name', { preHandler: requireHost }, async (req
   }
 });
 
+// ---------- live capture ----------
+let broadcaster: Client | null = null;
+let broadcastLabel: string | null = null;
+function stopBroadcast() {
+  if (!broadcaster) return;
+  broadcaster = null;
+  broadcastLabel = null;
+  log('info', 'capture', 'Stopped sharing');
+  broadcast({ type: 'capture-state', live: false, label: null });
+}
+
 // ---------- WebSocket ----------
 /** In-flight runs, so a client can stop a long command or macro. */
 const runs = new Map<string, { controller: AbortController; owner: string }>();
@@ -484,9 +495,10 @@ app.get('/ws', { websocket: true }, (ws, req) => {
     ws.close(4401, 'Not paired');
     return;
   }
-  const client: Client = { ws, session, stats: false, np: false };
+  const client: Client = { id: randomUUID(), ws, session, stats: false, np: false, watching: false };
   clients.add(client);
   send(client, { type: 'hello', role: session.role, version, update: updateAvailable });
+  send(client, { type: 'capture-state', live: !!broadcaster, label: broadcastLabel });
   if (session.role === 'device') toHosts({ type: 'pairing-changed' });
 
   ws.on('message', async (raw) => {
@@ -519,6 +531,36 @@ app.get('/ws', { websocket: true }, (ws, req) => {
         send(client, { type: 'result', runId: 'player', buttonId: '', status: 'error', message: (e as Error).message });
       }
       setTimeout(pollNowPlaying, 250);
+      return;
+    }
+    // ---- live capture: only the Mac (host) shares; any paired client may watch ----
+    if (msg.type === 'capture-share') {
+      if (session.role !== 'host') return;
+      if (msg.on) {
+        if (broadcaster && broadcaster !== client) send(broadcaster, { type: 'capture-state', live: false, label: null }); // only one sharer
+        broadcaster = client;
+        broadcastLabel = msg.label ?? 'Capture';
+        log('info', 'capture', `Sharing "${broadcastLabel}" with devices`);
+        broadcast({ type: 'capture-state', live: true, label: broadcastLabel });
+        // Devices already waiting get connected straight away.
+        for (const c of clients) if (c.watching && c !== client) send(client, { type: 'capture-viewer', viewer: c.id, on: true });
+      } else if (broadcaster === client) stopBroadcast();
+      return;
+    }
+    if (msg.type === 'capture-watch') {
+      client.watching = msg.on;
+      if (broadcaster && broadcaster !== client) send(broadcaster, { type: 'capture-viewer', viewer: client.id, on: msg.on });
+      return;
+    }
+    if (msg.type === 'rtc') {
+      // Viewers may only talk to the sharer, and the sharer only to viewers.
+      if (!rateLimit(`rtc:${client.id}`, 200, 10_000)) return;
+      if (client === broadcaster) {
+        const target = [...clients].find((c) => c.id === msg.to && c.watching);
+        if (target) send(target, { type: 'rtc', from: 'host', data: msg.data });
+      } else if (msg.to === 'host' && broadcaster && client.watching) {
+        send(broadcaster, { type: 'rtc', from: client.id, data: msg.data });
+      }
       return;
     }
     if (msg.type === 'request-update') {
@@ -568,6 +610,8 @@ app.get('/ws', { websocket: true }, (ws, req) => {
   });
   ws.on('close', () => {
     clients.delete(client);
+    if (broadcaster === client) stopBroadcast();
+    else if (client.watching && broadcaster) send(broadcaster, { type: 'capture-viewer', viewer: client.id, on: false });
     if (session.role === 'device') toHosts({ type: 'pairing-changed' });
   });
 });

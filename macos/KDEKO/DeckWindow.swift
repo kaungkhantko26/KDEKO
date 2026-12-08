@@ -151,6 +151,14 @@ final class DeckWindowController: NSWindowController, NSWindowDelegate, WKNaviga
         alert.beginSheetModal(for: window) { completionHandler($0 == .alertFirstButtonReturn) }
     }
 
+    // MARK: Camera access for the Capture page
+
+    /// Capture cards are cameras to macOS. Only the local deck may use them; macOS still asks the user once.
+    func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo,
+                 type: WKMediaCaptureType, decisionHandler: @escaping (WKPermissionDecision) -> Void) {
+        decisionHandler(origin.host == "localhost" && origin.port == port ? .grant : .deny)
+    }
+
     // MARK: Messages from the page
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
