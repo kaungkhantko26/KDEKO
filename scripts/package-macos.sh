@@ -73,18 +73,77 @@ if [[ -f "$RES/node/bin/node" ]]; then "${SIGN[@]}" --entitlements macos/entitle
 codesign --verify --strict --deep "$APP"
 
 step "Creating DMG"
-mkdir -p "$OUT/dmg"
-cp -R "$APP" "$OUT/dmg/"
-ln -s /Applications "$OUT/dmg/Applications"
+# A styled installer window: background with an arrow, large icons placed over it, and the app icon on the disk.
+# Window 660 × 400 matches macos/make-dmg-background.swift; icon centers at (170, 190) and (490, 190).
+STAGE="$OUT/dmg"
+RW="$OUT/rw.dmg"
+VOL=/Volumes/KDEKO
+mkdir -p "$STAGE/.background"
+ditto "$APP" "$STAGE/KDEKO.app"
+ln -s /Applications "$STAGE/Applications"
+swift macos/make-dmg-background.swift "$OUT/dmgbg" "$ARCH"
+# One HiDPI TIFF holds the 1x and 2x backgrounds, so it stays sharp on Retina screens.
+tiffutil -cathidpicheck "$OUT/dmgbg/background.png" "$OUT/dmgbg/background@2x.png" -out "$STAGE/.background/background.tiff" 2>/dev/null
+rm -rf "$OUT/dmgbg"
+
+# Finder addresses the disk by name, so an already mounted KDEKO image would be ambiguous.
+if [[ -d $VOL ]]; then hdiutil detach "$VOL" -quiet || { echo "error: eject $VOL and try again" >&2; exit 1; }; fi
 # hdiutil intermittently fails with "Resource busy" (notably on CI runners), so retry a few times.
-for attempt in 1 2 3 4 5; do
-  if hdiutil create -volname "KDEKO $VERSION" -srcfolder "$OUT/dmg" -ov -format UDZO "$DMG" >"$OUT/hdiutil.log" 2>&1; then break; fi
-  echo "hdiutil attempt $attempt failed: $(tail -1 "$OUT/hdiutil.log")"
-  [[ $attempt == 5 ]] && { cat "$OUT/hdiutil.log" >&2; exit 1; }
-  sleep $((attempt * 3))
-done
-rm -f "$OUT/hdiutil.log"
-rm -rf "$OUT/dmg"
+retry() {
+  for attempt in 1 2 3 4 5; do
+    if "$@" >"$OUT/hdiutil.log" 2>&1; then rm -f "$OUT/hdiutil.log"; return 0; fi
+    echo "hdiutil attempt $attempt failed: $(tail -1 "$OUT/hdiutil.log")"
+    [[ $attempt == 5 ]] && { cat "$OUT/hdiutil.log" >&2; return 1; }
+    sleep $((attempt * 3))
+  done
+}
+retry hdiutil create -volname KDEKO -srcfolder "$STAGE" -fs HFS+ -format UDRW -ov "$RW"
+retry hdiutil attach "$RW" -readwrite -noverify -noautoopen -mountpoint "$VOL"
+
+# Lays out the window. Finder may ask once for permission to be controlled; without it the DMG still works,
+# it just opens as a plain window.
+LAID_OUT=1
+osascript <<'APPLESCRIPT' || { LAID_OUT=0; echo "warning: Finder couldn't lay out the window; the DMG works but looks plain"; }
+tell application "Finder"
+  tell disk "KDEKO"
+    open
+    set current view of container window to icon view
+    set toolbar visible of container window to false
+    set statusbar visible of container window to false
+    set bounds of container window to {200, 120, 860, 548}
+    set viewOptions to the icon view options of container window
+    set arrangement of viewOptions to not arranged
+    set icon size of viewOptions to 128
+    set text size of viewOptions to 13
+    set background picture of viewOptions to file ".background:background.tiff"
+    set position of item "KDEKO.app" of container window to {170, 190}
+    set position of item "Applications" of container window to {490, 190}
+    update without registering applications
+    delay 1
+    close
+  end tell
+end tell
+APPLESCRIPT
+# The disk's own icon, added after Finder's pass (which would drop it).
+cp "$RES/AppIcon.icns" "$VOL/.VolumeIcon.icns"
+xcrun SetFile -a C "$VOL"
+sync
+retry hdiutil detach "$VOL"
+retry hdiutil convert "$RW" -format UDZO -imagekey zlib-level=9 -ov -o "$DMG"
+rm -rf "$RW" "$STAGE"
+
+step "Checking DMG"
+hdiutil verify "$DMG" -quiet
+CHECK="$OUT/dmg-check"
+mkdir -p "$CHECK"
+retry hdiutil attach "$DMG" -nobrowse -readonly -noautoopen -mountpoint "$CHECK"
+[[ -L "$CHECK/Applications" ]] || { echo "error: Applications link missing" >&2; exit 1; }
+[[ -f "$CHECK/.background/background.tiff" ]] || { echo "error: background missing" >&2; exit 1; }
+[[ -f "$CHECK/.VolumeIcon.icns" ]] || { echo "error: volume icon missing" >&2; exit 1; }
+if [[ $LAID_OUT == 1 ]]; then [[ -f "$CHECK/.DS_Store" ]] || { echo "error: window layout missing" >&2; exit 1; }; fi
+codesign --verify --strict --deep "$CHECK/KDEKO.app"
+retry hdiutil detach "$CHECK"
+rmdir "$CHECK"
 if [[ $IDENTITY != - ]]; then codesign --force --sign "$IDENTITY" "$DMG"; fi
 
 if [[ -n "${NOTARY_PROFILE:-}" ]]; then
