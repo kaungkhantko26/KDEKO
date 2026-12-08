@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.3
 
 ### Added
 - **Student Mode** (phase 1): academic profiles from templates (General, Medical, Computer Science, Custom) that you can customize, duplicate and switch between.
