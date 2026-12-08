@@ -1,8 +1,9 @@
+import type { StudentLive } from '../../shared/student.ts';
 import { create } from 'zustand';
 import type { DeckButton, NowPlaying, Player, Profile, ServerMessage, Session, Stats } from '../../shared/schema.ts';
 import { api, uid } from './api.ts';
 
-export type View = 'deck' | 'monitor' | 'apps' | 'storage' | 'capture' | 'devices' | 'settings';
+export type View = 'deck' | 'student' | 'monitor' | 'apps' | 'storage' | 'capture' | 'devices' | 'settings';
 export type RunState = { status: 'running' | 'ok' | 'error'; message?: string; at: number; runId: string; progress?: { step: number; total: number } };
 export type Theme = 'system' | 'light' | 'dark';
 
@@ -27,6 +28,9 @@ type State = {
   /** A newer KDEKO the Mac app found, or null. */
   update: string | null;
   capture: { live: boolean; label: string | null };
+  /** Student Mode live state (timer, presentation timer) and the host-minus-local clock offset. */
+  student: StudentLive | null;
+  studentOffset: number;
 
   loadSession(): Promise<void>;
   loadProfiles(): Promise<void>;
@@ -79,7 +83,7 @@ const storedTheme = (() => {
 /** `#monitor`, `#devices` or `#settings` open that page (used by the menu bar app). */
 const viewFromHash = (): View | null => {
   const h = location.hash.slice(1);
-  return (['deck', 'monitor', 'apps', 'storage', 'capture', 'devices', 'settings'] as const).find((v) => v === h) ?? null;
+  return (['deck', 'student', 'monitor', 'apps', 'storage', 'capture', 'devices', 'settings'] as const).find((v) => v === h) ?? null;
 };
 
 /** The host can always edit; devices only when the host allows it in Settings. */
@@ -119,6 +123,8 @@ export const useStore = create<State>((set, get) => ({
   pairingVersion: 0,
   update: null,
   capture: { live: false, label: null },
+  student: null,
+  studentOffset: 0,
 
   async loadSession() {
     const session = await api<Session>('/api/session').catch(() => ({ role: null }) as Session);
@@ -243,6 +249,8 @@ export const useStore = create<State>((set, get) => ({
     sock.onmessage = (ev) => {
       const msg = JSON.parse(ev.data) as ServerMessage;
       if (msg.type === 'capture-state') set({ capture: { live: msg.live, label: msg.label } });
+      if (msg.type === 'student') set({ student: msg.live, studentOffset: msg.live.now - Date.now() });
+      if (msg.type === 'student-reminder') get().notify(`Due soon: ${msg.title}`, 'ok');
       listeners.get(msg.type)?.forEach((fn) => fn(msg));
       switch (msg.type) {
         case 'result': {

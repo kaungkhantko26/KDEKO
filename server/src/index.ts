@@ -28,6 +28,7 @@ import { appCommand, appIcon, artwork, installedApps, memoryInfo, nowPlaying, op
 import { cleanItem, findItem, reveal, scan, storageInfo } from './storage.ts';
 import { dataDir, devices, getSetting, log, profiles, recentLogs, setSetting } from './db.ts';
 import pkg from '../../package.json' with { type: 'json' };
+import { registerStudent, studentHello } from './student/routes.ts';
 import { allowedHostnames, findPort, hostnameOf, isPrivateAddress, lanAddresses, normalizeIp } from './net.ts';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -261,6 +262,8 @@ const requireEditor = async (req: FastifyRequest, reply: FastifyReply) => {
     return reply.code(403).send({ error: 'Editing from devices is turned off. Turn it on in Settings on your Mac.' });
   }
 };
+
+registerStudent(app, { requireAuth, parse, broadcast, who, actor });
 
 app.get('/api/profiles', { preHandler: requireAuth }, async () => ({ profiles: profiles.list(), active: getSetting('activeProfile', '') }));
 
@@ -499,6 +502,7 @@ app.get('/ws', { websocket: true }, (ws, req) => {
   clients.add(client);
   send(client, { type: 'hello', role: session.role, version, update: updateAvailable });
   send(client, { type: 'capture-state', live: !!broadcaster, label: broadcastLabel });
+  send(client, studentHello());
   if (session.role === 'device') toHosts({ type: 'pairing-changed' });
 
   ws.on('message', async (raw) => {

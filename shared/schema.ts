@@ -199,6 +199,8 @@ export type NowPlaying = {
 export type Container = { id: string; name: string; image: string; state: string; status: string; ports: string };
 export type DockerInfo = { available: boolean; error?: string; containers: Container[] };
 
+import type { StudentLive } from './student.ts';
+
 export type ServerMessage =
   | { type: 'hello'; role: Role; version: string; update: string | null }
   /** A newer KDEKO the Mac app found, or null. */
@@ -221,7 +223,11 @@ export type ServerMessage =
   | { type: 'pairing-changed' }
   | { type: 'pong'; t?: number }
   | { type: 'session-changed' }
-  | { type: 'nowplaying'; np: NowPlaying | null };
+  | { type: 'nowplaying'; np: NowPlaying | null }
+  // Student Mode
+  | { type: 'student'; live: StudentLive }
+  | { type: 'student-changed'; what: 'profiles' | 'assignments' | 'stats' }
+  | { type: 'student-reminder'; id: string; title: string; dueAt: number };
 
 export type Role = 'host' | 'device';
 

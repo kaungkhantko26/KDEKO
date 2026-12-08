@@ -81,7 +81,7 @@ let deviceCookie = '';
 before(async () => {
   server = spawn(process.execPath, ['--import', 'tsx', 'server/src/index.ts'], {
     // HOME points at the temp folder so storage cleaning can never touch real files.
-    env: { ...process.env, HOME: dataDir, PORT: String(PORT), KDEKO_DATA: dataDir, KDEKO_SUPERVISED: '1', KDEKO_WEB_DIR: join(process.cwd(), 'web', 'dist') },
+    env: { ...process.env, HOME: dataDir, PORT: String(PORT), KDEKO_DATA: dataDir, KDEKO_SUPERVISED: '1', KDEKO_NOTIFY: '0', KDEKO_NATIVE_DRY_RUN: '1', KDEKO_WEB_DIR: join(process.cwd(), 'web', 'dist') },
     stdio: ['pipe', 'pipe', 'inherit'],
   });
   await new Promise<void>((resolve, reject) => {
