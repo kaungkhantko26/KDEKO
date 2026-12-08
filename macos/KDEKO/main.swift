@@ -1,163 +1,61 @@
-// KDEKO menu bar app: supervises the local Node server and gives it a home in the menu bar.
+// KDEKO for Mac: a window with the control deck, a menu bar icon, and the local server behind both.
 import AppKit
 import ServiceManagement
 
-// MARK: - Server supervisor
-
-final class Server {
-    enum State: Equatable { case starting, running(port: Int, urls: [String]), failed(String) }
-
-    private(set) var state: State = .starting { didSet { DispatchQueue.main.async { self.onChange?() } } }
-    var onChange: (() -> Void)?
-
-    private var process: Process?
-    private var stdinPipe: Pipe?
-    private var buffer = ""
-    private var crashes: [Date] = []
-    private let logURL: URL = {
-        let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/KDEKO")
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir.appendingPathComponent("server.log")
-    }()
-    var logPath: String { logURL.path }
-
-    /// Bundled Node first (release builds), then common install locations, then the login shell's PATH.
-    private func findNode() -> String? {
-        let fm = FileManager.default
-        let bundled = Bundle.main.resourceURL!.appendingPathComponent("node/bin/node").path
-        if fm.isExecutableFile(atPath: bundled) { return bundled }
-        for p in ["/opt/homebrew/bin/node", "/usr/local/bin/node"] where fm.isExecutableFile(atPath: p) { return p }
-        let which = Process()
-        which.executableURL = URL(fileURLWithPath: "/bin/zsh")
-        which.arguments = ["-lc", "command -v node"]
-        let out = Pipe()
-        which.standardOutput = out
-        which.standardError = FileHandle.nullDevice
-        guard (try? which.run()) != nil else { return nil }
-        which.waitUntilExit()
-        let path = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-        return path.isEmpty ? nil : path
-    }
-
-    func start() {
-        guard process == nil else { return }
-        state = .starting
-        guard let node = findNode() else {
-            state = .failed("Node.js 22.5 or newer is required. Install it from nodejs.org, then restart KDEKO.")
-            return
-        }
-        let res = Bundle.main.resourceURL!
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: node)
-        p.arguments = [res.appendingPathComponent("app/server/kdeko.mjs").path]
-        var env = ProcessInfo.processInfo.environment
-        env["KDEKO_SUPERVISED"] = "1"
-        env["KDEKO_WEB_DIR"] = res.appendingPathComponent("app/web").path
-        env["KDEKO_BIN_DIR"] = res.appendingPathComponent("bin").path
-        env["NODE_ENV"] = "production"
-        p.environment = env
-
-        let out = Pipe()
-        let input = Pipe() // the server exits when this closes, so it never outlives the app
-        p.standardOutput = out
-        p.standardError = out
-        p.standardInput = input
-        stdinPipe = input
-
-        out.fileHandleForReading.readabilityHandler = { [weak self] h in
-            let data = h.availableData
-            guard !data.isEmpty, let self else { return }
-            self.appendLog(data)
-            self.buffer += String(decoding: data, as: UTF8.self)
-            while let nl = self.buffer.firstIndex(of: "\n") {
-                let line = String(self.buffer[..<nl])
-                self.buffer = String(self.buffer[self.buffer.index(after: nl)...])
-                self.handle(line: line)
-            }
-        }
-        p.terminationHandler = { [weak self] proc in
-            DispatchQueue.main.async {
-                guard let self, self.process === proc else { return }
-                self.exited(status: proc.terminationStatus)
-            }
-        }
-        do {
-            try p.run()
-            process = p
-        } catch {
-            state = .failed("Could not start the server: \(error.localizedDescription)")
-        }
-    }
-
-    private func handle(line: String) {
-        guard line.hasPrefix("KDEKO_READY "),
-              let json = line.dropFirst("KDEKO_READY ".count).data(using: .utf8),
-              let obj = try? JSONSerialization.jsonObject(with: json) as? [String: Any],
-              let port = obj["port"] as? Int else { return }
-        let urls = obj["urls"] as? [String] ?? []
-        DispatchQueue.main.async { self.state = .running(port: port, urls: urls) }
-    }
-
-    private func appendLog(_ data: Data) {
-        if let h = try? FileHandle(forWritingTo: logURL) {
-            h.seekToEndOfFile(); h.write(data); try? h.close()
-        } else {
-            try? data.write(to: logURL)
-        }
-    }
-
-    private func exited(status: Int32) {
-        (process?.standardOutput as? Pipe)?.fileHandleForReading.readabilityHandler = nil
-        process = nil
-        stdinPipe = nil
-        // Restart after a crash, but give up if it keeps crashing.
-        crashes = crashes.filter { $0.timeIntervalSinceNow > -60 } + [Date()]
-        if crashes.count > 4 {
-            state = .failed("The server keeps stopping (exit \(status)). See the log for details.")
-            return
-        }
-        state = .starting
-        DispatchQueue.main.asyncAfter(deadline: .now() + Double(crashes.count)) { self.start() }
-    }
-
-    func stop() {
-        guard let p = process else { return }
-        // Detach first so an intentional stop isn't mistaken for a crash.
-        p.terminationHandler = nil
-        (p.standardOutput as? Pipe)?.fileHandleForReading.readabilityHandler = nil
-        p.terminate()
-        p.waitUntilExit()
-        process = nil
-        stdinPipe = nil
-    }
-
-    func restart() {
-        stop()
-        crashes = []
-        start()
-    }
-}
-
-// MARK: - Menu bar
-
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let server = Server()
+    private let updater = Updater()
+    private lazy var deck = DeckWindowController()
     private var item: NSStatusItem!
-    private let menu = NSMenu()
+    private let statusMenu = NSMenu()
 
     func applicationDidFinishLaunching(_ note: Notification) {
+        buildMainMenu()
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        menu.delegate = self
-        item.menu = menu
-        updateIcon()
-        server.onChange = { [weak self] in
-            self?.updateIcon()
-            self?.openOnFirstRun()
-        }
+        statusMenu.delegate = self
+        item.menu = statusMenu
+
+        deck.onCheckForUpdates = { [weak self] in self?.updater.check(userInitiated: true) }
+        server.onChange = { [weak self] in self?.serverChanged() }
+        updater.onChange = { [weak self] in self?.buildMainMenu() }
+        serverChanged()
         server.start()
+        updater.startSchedule()
+
+        // Started at login: stay in the menu bar. Opened by the user: show the window.
+        let atLogin = NSAppleEventManager.shared().currentAppleEvent?.paramDescriptor(forKeyword: keyAELaunchedAsLogInItem)?.booleanValue == true
+        if !atLogin { deck.show() }
     }
 
     func applicationWillTerminate(_ note: Notification) { server.stop() }
+
+    /// Closing the window keeps KDEKO running so phones stay connected; quit from the menu.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        deck.show()
+        return true
+    }
+
+    private func serverChanged() {
+        updateIcon()
+        deck.serverChanged(port: port, message: statusText)
+    }
+
+    // MARK: Status
+
+    private var port: Int? {
+        if case let .running(port, _) = server.state { return port }
+        return nil
+    }
+
+    private var statusText: String {
+        switch server.state {
+        case .starting: return "KDEKO is starting…"
+        case let .running(port, _): return "KDEKO is running on port \(port)"
+        case let .failed(msg): return msg
+        }
+    }
 
     private func updateIcon() {
         let symbol: String
@@ -172,37 +70,77 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         item.button?.toolTip = statusText
     }
 
-    private var statusText: String {
-        switch server.state {
-        case .starting: return "KDEKO is starting…"
-        case let .running(port, _): return "KDEKO is running on port \(port)"
-        case let .failed(msg): return msg
-        }
+    // MARK: Main menu (needed for ⌘C / ⌘V in text fields, ⌘W, ⌘Q)
+
+    private func buildMainMenu() {
+        let main = NSMenu()
+
+        let appMenu = NSMenu()
+        appMenu.addItem(withTitle: "About KDEKO", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenu.addItem(menuItem(updater.available.map { "Update to \($0.version)…" } ?? "Check for Updates…", #selector(checkForUpdates)))
+        appMenu.addItem(.separator())
+        appMenu.addItem(menuItem("Settings…", #selector(openSettings), key: ","))
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "Hide KDEKO", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        let others = appMenu.addItem(withTitle: "Hide Others", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
+        others.keyEquivalentModifierMask = [.command, .option]
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "Quit KDEKO", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        main.addItem(submenu: appMenu, title: "KDEKO")
+
+        let edit = NSMenu(title: "Edit")
+        edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        let redo = edit.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "z")
+        redo.keyEquivalentModifierMask = [.command, .shift]
+        edit.addItem(.separator())
+        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        main.addItem(submenu: edit, title: "Edit")
+
+        let view = NSMenu(title: "View")
+        view.addItem(menuItem("Control Deck", #selector(openDeck), key: "1"))
+        view.addItem(menuItem("Monitor", #selector(openMonitor), key: "2"))
+        view.addItem(menuItem("Apps", #selector(openApps), key: "3"))
+        view.addItem(menuItem("Storage", #selector(openStorage), key: "4"))
+        view.addItem(menuItem("Devices", #selector(openDevices), key: "5"))
+        view.addItem(.separator())
+        view.addItem(menuItem("Reload", #selector(reload), key: "r"))
+        view.addItem(withTitle: "Enter Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f").keyEquivalentModifierMask = [.command, .control]
+        main.addItem(submenu: view, title: "View")
+
+        let window = NSMenu(title: "Window")
+        window.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        window.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        window.addItem(withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+        main.addItem(submenu: window, title: "Window")
+        NSApp.windowsMenu = window
+
+        NSApp.mainMenu = main
     }
 
-    private var port: Int? {
-        if case let .running(port, _) = server.state { return port }
-        return nil
+    private func menuItem(_ title: String, _ action: Selector, key: String = "", enabled: Bool = true) -> NSMenuItem {
+        let i = NSMenuItem(title: title, action: enabled ? action : nil, keyEquivalent: key)
+        i.target = self
+        i.isEnabled = enabled
+        return i
     }
 
-    /// Opens the control deck the first time the app runs, so new users land somewhere useful.
-    private func openOnFirstRun() {
-        guard port != nil, !UserDefaults.standard.bool(forKey: "openedOnce") else { return }
-        UserDefaults.standard.set(true, forKey: "openedOnce")
-        open("#devices")
-    }
+    // MARK: Menu bar icon menu
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         let status = NSMenuItem(title: statusText, action: nil, keyEquivalent: "")
         status.isEnabled = false
         menu.addItem(status)
+        if let release = updater.available { menu.addItem(menuItem("Update to \(release.version)…", #selector(checkForUpdates), enabled: !updater.busy)) }
         menu.addItem(.separator())
 
         let running = port != nil
-        add("Open Control Deck", #selector(openDeck), key: "o", enabled: running)
-        add("Connect a Device…", #selector(openDevices), enabled: running)
-        add("Monitor", #selector(openMonitor), enabled: running)
+        menu.addItem(menuItem("Open KDEKO", #selector(openDeck), key: "o"))
+        menu.addItem(menuItem("Connect a Device…", #selector(openDevices), enabled: running))
+        menu.addItem(menuItem("Monitor", #selector(openMonitor), enabled: running))
 
         if case let .running(_, urls) = server.state, !urls.isEmpty {
             let sub = NSMenu()
@@ -219,33 +157,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         menu.addItem(.separator())
-        let login = add("Start at Login", #selector(toggleLogin))
+        let login = menuItem("Start at Login", #selector(toggleLogin))
         login.state = SMAppService.mainApp.status == .enabled ? .on : .off
-        add("Settings…", #selector(openSettings), key: ",", enabled: running)
-        add("Show Server Log", #selector(showLog))
-        add("Restart Server", #selector(restartServer))
+        menu.addItem(login)
+        let auto = menuItem("Check for Updates Automatically", #selector(toggleAutoUpdate))
+        auto.state = updater.automatic ? .on : .off
+        menu.addItem(auto)
+        menu.addItem(menuItem("Check for Updates…", #selector(checkForUpdates), enabled: !updater.busy))
+        menu.addItem(menuItem("Show Server Log", #selector(showLog)))
+        menu.addItem(menuItem("Restart Server", #selector(restartServer)))
         menu.addItem(.separator())
-        add("Quit KDEKO", #selector(quit), key: "q")
+        menu.addItem(menuItem("Quit KDEKO", #selector(quit), key: "q"))
     }
 
-    @discardableResult
-    private func add(_ title: String, _ action: Selector, key: String = "", enabled: Bool = true) -> NSMenuItem {
-        let i = NSMenuItem(title: title, action: enabled ? action : nil, keyEquivalent: key)
-        i.target = self
-        i.isEnabled = enabled
-        menu.addItem(i)
-        return i
+    // MARK: Actions
+
+    @objc private func openDeck() { deck.show(page: port == nil ? nil : "deck") }
+    @objc private func openDevices() { deck.show(page: "devices") }
+    @objc private func openMonitor() { deck.show(page: "monitor") }
+    @objc private func openApps() { deck.show(page: "apps") }
+    @objc private func openStorage() { deck.show(page: "storage") }
+    @objc private func openSettings() { deck.show(page: "settings") }
+    @objc private func reload() { deck.reload() }
+
+    @objc private func checkForUpdates() {
+        if let release = updater.available { updater.offer(release) } else { updater.check(userInitiated: true) }
     }
 
-    private func open(_ hash: String = "") {
-        guard let port, let url = URL(string: "http://localhost:\(port)/\(hash)") else { return }
-        NSWorkspace.shared.open(url)
-    }
-
-    @objc private func openDeck() { open() }
-    @objc private func openDevices() { open("#devices") }
-    @objc private func openMonitor() { open("#monitor") }
-    @objc private func openSettings() { open("#settings") }
+    @objc private func toggleAutoUpdate() { updater.automatic.toggle() }
 
     @objc private func copyURL(_ sender: NSMenuItem) {
         guard let url = sender.representedObject as? String else { return }
@@ -270,8 +209,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func quit() { NSApp.terminate(nil) }
 }
 
+private extension NSMenu {
+    func addItem(submenu: NSMenu, title: String) {
+        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        item.submenu = submenu
+        addItem(item)
+    }
+}
+
 let app = NSApplication.shared
 let delegate = AppDelegate()
 app.delegate = delegate
-app.setActivationPolicy(.accessory)
+app.setActivationPolicy(.regular) // a real app: Dock icon, app menu and window
 app.run()

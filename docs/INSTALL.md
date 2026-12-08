@@ -8,11 +8,19 @@ KDEKO runs on your Mac. Your phones and tablets connect to it through their web 
 
 1. Download `KDEKO-<version>-arm64.dmg` (Apple silicon) or `KDEKO-<version>-x86_64.dmg` (Intel) from the [Releases](../../releases) page.
 2. Open the DMG and drag **KDEKO** into **Applications**.
-3. Open KDEKO from Applications. A grid icon appears in the menu bar, and the **Devices** page opens in your browser.
+3. Open KDEKO from Applications. The KDEKO window opens, with a Dock icon and a grid icon in the menu bar. Closing the window keeps KDEKO running in the menu bar so your phones stay connected; quit with ⌘Q.
 
-If macOS says the app "cannot be opened because the developer cannot be verified", the build wasn't notarized. Control-click KDEKO in Applications, choose **Open**, then **Open** again. You only need to do this once.
+**The first time you open it**
+- **Notarized releases** (signed with a Developer ID): macOS shows "KDEKO is an app downloaded from the Internet. Apple checked it for malicious software and none was detected." Click **Open**.
+- **Unsigned builds** (no Developer ID configured): macOS refuses to open it. Go to System Settings → Privacy & Security, scroll to the message about KDEKO, click **Open Anyway** and confirm. You only need to do this once.
 
 > Release DMGs include their own Node.js. If you built the app yourself without `NODE_BINARY`, install Node.js 22.5 or later first (`brew install node`, or the installer from nodejs.org).
+
+## Updating
+
+KDEKO checks GitHub Releases once a day; turn this off in the menu bar menu. To check now, choose **KDEKO → Check for Updates…** (also in Settings → About). An update downloads the DMG for your Mac, checks it against the published SHA-256 checksum and its code signature (it must come from the same developer as the installed copy), replaces the app and relaunches. Your profiles and paired devices are kept, and phones reconnect automatically. If anything fails, the installed version is left untouched.
+
+Updates need the GitHub repository's releases to be public.
 
 ## 2. Connect a phone or tablet
 
@@ -20,7 +28,7 @@ If macOS says the app "cannot be opened because the developer cannot be verified
 2. In the menu bar, choose KDEKO → **Connect a Device…**
 3. Scan the QR code with the phone's camera. It pairs automatically.
    Or open the address shown (e.g. `http://192.168.1.10:8080`) and type the 6-digit code.
-4. Optional: on iPhone, tap Share → **Add to Home Screen** for a full-screen deck.
+4. Install it as an app: on iPhone or iPad, tap Share → **Add to Home Screen**; on Android, use the browser menu → **Add to Home screen**. It opens full screen with the KDEKO icon. The Home Screen app keeps its own sign-in, so pair once more inside it.
 
 Phones can press buttons but can't edit the deck until you turn on **Settings → Security → Let paired devices edit the deck** on the Mac. Only do that for devices you fully trust.
 

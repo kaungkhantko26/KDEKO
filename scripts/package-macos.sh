@@ -32,7 +32,7 @@ cp -R web/dist "$RES/app/web"
 cp "$OUT/app/server/kdeko.mjs" "$RES/app/server/kdeko.mjs"
 
 step "Compiling Swift ($ARCH)"
-swiftc -O -target "$ARCH-apple-macos13" -o "$APP/Contents/MacOS/KDEKO" macos/KDEKO/main.swift
+swiftc -O -target "$ARCH-apple-macos13" -o "$APP/Contents/MacOS/KDEKO" macos/KDEKO/*.swift
 swiftc -O -target "$ARCH-apple-macos13" -o "$RES/bin/kdeko-mediakey" macos/mediakey.swift
 swiftc -O -target "$ARCH-apple-macos13" -o "$RES/bin/kdeko-appicon" macos/appicon.swift
 swiftc -O -target "$ARCH-apple-macos13" -o "$RES/bin/kdeko-apps" macos/apps.swift

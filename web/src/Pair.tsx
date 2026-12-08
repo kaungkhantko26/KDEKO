@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Loader2, ShieldCheck } from 'lucide-react';
 import { api } from './api.ts';
 import { useStore } from './store.ts';
+import { InstallHint } from './InstallHint.tsx';
 import { Button, Field, inputClass, Logo } from './ui.tsx';
 
 function guessName() {
@@ -76,6 +77,9 @@ export function Pair() {
         <div className="mb-8 flex items-center gap-2.5">
           <Logo size={28} />
           <span className="text-lg font-semibold tracking-tight">KDEKO</span>
+        </div>
+        <div className="mb-6">
+          <InstallHint compact />
         </div>
         <h1 className="text-[26px] leading-tight font-bold">Connect this device</h1>
         <p className="mt-1.5 mb-7 text-muted">Scan the QR code on your Mac, or enter the 6-digit code shown under Devices.</p>

@@ -4,6 +4,8 @@
 
 ## Install
 
+**[⬇ Download KDEKO for Mac](https://github.com/kaungkhantko26/KDEKO/releases/latest)**: open the DMG and drag KDEKO into Applications. KDEKO opens as a normal Mac app with its own window, and stays in the menu bar when the window is closed. On iPhone and iPad, open the address KDEKO shows and choose **Add to Home Screen** to get it as an app. Updates install from inside the Mac app (KDEKO → Check for Updates).
+
 Download the DMG from Releases and drag KDEKO into Applications. See **[docs/INSTALL.md](docs/INSTALL.md)** for setup, permissions and troubleshooting, and **[SECURITY.md](SECURITY.md)** for the threat model.
 
 ## Run from source

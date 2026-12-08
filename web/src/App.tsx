@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Deck } from './Deck.tsx';
 import { Apps } from './Apps.tsx';
 import { Devices } from './Devices.tsx';
+import { InstallHint } from './InstallHint.tsx';
 import { Storage } from './Storage.tsx';
 import { Monitor, rate } from './Monitor.tsx';
 import { Pair } from './Pair.tsx';
@@ -182,7 +183,10 @@ export function App() {
           <span className={`mr-2 h-2 w-2 rounded-full ${dot}`} role="status" aria-label={s.conn} />
         </header>
 
-        <main className="min-h-0 flex-1 overflow-auto">{main}</main>
+        <main className="min-h-0 flex-1 overflow-auto">
+          {s.session.role === 'device' && <InstallHint />}
+          {main}
+        </main>
       </div>
 
       {menu && (

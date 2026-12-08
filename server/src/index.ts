@@ -27,6 +27,7 @@ import { docker, execute, listContainers } from './actions.ts';
 import { appCommand, appIcon, artwork, installedApps, nowPlaying, openApps, playerControl } from './apps.ts';
 import { cleanItem, findItem, reveal, scan, storageInfo } from './storage.ts';
 import { dataDir, devices, getSetting, log, profiles, recentLogs, setSetting } from './db.ts';
+import pkg from '../../package.json' with { type: 'json' };
 import { allowedHostnames, findPort, hostnameOf, isPrivateAddress, lanAddresses, normalizeIp } from './net.ts';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -200,6 +201,8 @@ app.get('/api/host/settings', { preHandler: requireHost }, async () => ({
   activePort: port,
   dataDir,
   deviceEditing: getSetting('deviceEditing', false),
+  // The Mac app passes its bundle version; from source, package.json's.
+  version: process.env.KDEKO_VERSION || pkg.version,
 }));
 app.put('/api/host/settings', { preHandler: requireHost }, async (req, reply) => {
   const body = parse(z.object({ port: z.number().int().min(1024).max(65535).optional(), deviceEditing: z.boolean().optional() }), req.body, reply);

@@ -34,15 +34,18 @@ export function Settings() {
   const [port, setPort] = useState('');
   const [activePort, setActivePort] = useState(0);
   const [dataDir, setDataDir] = useState('');
+  const [version, setVersion] = useState('');
+  const mac = (window as { kdekoMac?: { version: string; checkForUpdates(): void } }).kdekoMac;
   const [logs, setLogs] = useState<LogEntry[]>([]);
 
   useEffect(() => {
     if (!isHost) return;
-    api<{ port: number; activePort: number; dataDir: string; deviceEditing: boolean }>('/api/host/settings').then((r) => {
+    api<{ port: number; activePort: number; dataDir: string; deviceEditing: boolean; version: string }>('/api/host/settings').then((r) => {
       setPort(String(r.port));
       setActivePort(r.activePort);
       setDataDir(r.dataDir);
       setDeviceEditing(r.deviceEditing);
+      setVersion(r.version);
     });
     api<LogEntry[]>('/api/host/logs').then(setLogs);
   }, [isHost]);
@@ -135,6 +138,14 @@ export function Settings() {
 
       {isHost && (
         <>
+          <SectionTitle>About</SectionTitle>
+          <Row
+            title={`KDEKO ${mac?.version || version}`}
+            desc={mac ? 'Updates download from GitHub Releases, are checked against their checksum and signature, and install with one click.' : 'To update, use Check for Updates in the KDEKO app on your Mac.'}
+          >
+            {mac && <Button onClick={() => mac.checkForUpdates()}>Check for Updates</Button>}
+          </Row>
+
           <SectionTitle>Security</SectionTitle>
           <Row
             title="Let paired devices edit the deck"

@@ -20,6 +20,7 @@ KDEKO can run commands on your Mac, so it treats every network request as untrus
 | Path traversal | Static files are served only from the web build folder; app icons are looked up by name in the installed-apps list, never by path | `static files cannot escape…`, `app icons and artwork…` |
 | Quitting or killing arbitrary processes | Only apps in the live Dock list can be switched or quit; the pid is checked again by the native helper; force quit needs explicit confirmation | `only open Dock apps…` |
 | Data loss from storage cleaning | A fixed list of locations, never a path from the client; only folders apps recreate (caches, logs, build data); Downloads is review-only; the Trash only from the Mac; confirmation required; folders are emptied, not removed, and symlinks are never followed. Tests run with a fake home folder | `storage cleaning is limited…` |
+| A tampered update | Updates come only from the configured GitHub repository over HTTPS; the DMG must match its published SHA-256 and pass `codesign --verify --strict`; when the installed app has a Team ID, the update must have the same one. A failed install restores the previous version | manual |
 | Destructive buttons pressed by accident | "Ask before running" is enforced by the server, not just the UI | `buttons marked…` |
 
 The **host** is a browser on the Mac itself using `localhost`. It can manage devices and approve commands. Any program running on the Mac can reach `localhost`, so KDEKO assumes local software is trusted, as macOS does.
