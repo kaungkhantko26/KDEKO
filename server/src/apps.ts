@@ -198,7 +198,7 @@ const SCRIPTS: Record<Player, string> = {
   else
     set s to "paused"
   end if
-  return s & tab & (name of t) & tab & (artist of t) & tab & (album of t) & tab & d & tab & (((player position) * 1000) as integer) & tab & (persistent ID of t)
+  return s & tab & (name of t) & tab & (artist of t) & tab & (album of t) & tab & d & tab & (((player position) * 1000) as integer) & tab & (persistent ID of t) & tab & (shuffle enabled) & tab & (song repeat as text) & tab & (sound volume)
 end tell`,
   Spotify: `tell application "Spotify"
   if player state is stopped then return ""
@@ -208,7 +208,7 @@ end tell`,
   else
     set s to "paused"
   end if
-  return s & tab & (name of t) & tab & (artist of t) & tab & (album of t) & tab & (duration of t) & tab & (((player position) * 1000) as integer) & tab & (id of t)
+  return s & tab & (name of t) & tab & (artist of t) & tab & (album of t) & tab & (duration of t) & tab & (((player position) * 1000) as integer) & tab & (id of t) & tab & shuffling & tab & repeating & tab & (sound volume)
 end tell`,
 };
 
@@ -261,7 +261,7 @@ export function artwork(): { data: Buffer; type: string } | null {
 async function readPlayer(app: Player): Promise<NowPlaying | null> {
   const line = await osa(SCRIPTS[app]);
   if (!line) return null;
-  const [state, title, artist, album, dur, pos, id] = line.split('\t');
+  const [state, title, artist, album, dur, pos, id, shuffle, repeat, vol] = line.split('\t');
   if (!title) return null;
   return {
     app,
@@ -274,6 +274,9 @@ async function readPlayer(app: Player): Promise<NowPlaying | null> {
     at: Date.now(),
     key: `${app}:${id ?? title}`,
     artwork: null,
+    shuffle: shuffle === 'true' ? true : shuffle === 'false' ? false : null,
+    repeat: repeat === 'one' ? 'one' : repeat === 'all' || repeat === 'true' ? 'all' : repeat === 'off' || repeat === 'false' ? 'off' : null,
+    volume: vol !== undefined && vol !== '' && Number.isFinite(Number(vol)) ? Math.round(Number(vol)) : null,
   };
 }
 
@@ -295,6 +298,22 @@ export async function nowPlaying(): Promise<NowPlaying | null> {
   if (np.key !== artKey) await refreshArtwork(np);
   np.artwork = artOk ? `/api/nowplaying/artwork?k=${encodeURIComponent(np.key)}` : null;
   return np;
+}
+
+export async function playerSet(app: Player, s: { seek?: number; volume?: number; shuffle?: boolean; repeat?: 'off' | 'one' | 'all' }) {
+  if (!isInstalled(app)) throw new Error(`${app} isn't installed`);
+  const lines: string[] = [];
+  if (s.seek !== undefined) lines.push(`set player position to ${Math.max(0, Number(s.seek)).toFixed(1)}`);
+  if (s.volume !== undefined) lines.push(`set sound volume to ${Math.round(Math.min(100, Math.max(0, s.volume)))}`);
+  if (s.shuffle !== undefined) lines.push(app === 'Music' ? `set shuffle enabled to ${s.shuffle}` : `set shuffling to ${s.shuffle}`);
+  if (s.repeat !== undefined) {
+    const r = ({ off: 'off', one: 'one', all: 'all' } as const)[s.repeat];
+    lines.push(app === 'Music' ? `set song repeat to ${r}` : `set repeating to ${r !== 'off'}`);
+  }
+  if (!lines.length) return;
+  await osa(`tell application ${q(app)}
+${lines.join('\n')}
+end tell`);
 }
 
 export async function playerControl(app: Player, op: 'playpause' | 'next' | 'previous') {

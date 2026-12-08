@@ -24,7 +24,7 @@ import {
 } from '../../shared/schema.ts';
 import { claimRequest, createRequest, currentCode, decideRequest, pairWithCode, pendingRequests, rateLimit, resolveSession, rotateCode } from './auth.ts';
 import { docker, execute, listContainers } from './actions.ts';
-import { appCommand, appIcon, artwork, installedApps, memoryInfo, nowPlaying, openApps, playerControl } from './apps.ts';
+import { appCommand, appIcon, artwork, installedApps, memoryInfo, nowPlaying, openApps, playerControl, playerSet } from './apps.ts';
 import { cleanItem, findItem, reveal, scan, storageInfo } from './storage.ts';
 import { dataDir, devices, getSetting, log, profiles, recentLogs, setSetting } from './db.ts';
 import pkg from '../../package.json' with { type: 'json' };
@@ -605,6 +605,18 @@ app.get('/ws', { websocket: true }, (ws, req) => {
     if (msg.type === 'nowplaying') {
       client.np = msg.on;
       if (msg.on) pollNowPlaying();
+      return;
+    }
+    if (msg.type === 'player-set') {
+      if (!rateLimit(`player-set:${actor(session)}`, 20, 1000)) return;
+      try {
+        const { type: _t, app: playerApp, ...settings } = msg;
+        void _t;
+        await playerSet(playerApp, settings);
+      } catch (e) {
+        send(client, { type: 'result', runId: 'player', buttonId: '', status: 'error', message: (e as Error).message });
+      }
+      setTimeout(pollNowPlaying, 250);
       return;
     }
     if (msg.type === 'player') {

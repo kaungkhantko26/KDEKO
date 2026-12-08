@@ -419,6 +419,19 @@ test('Accessibility: status comes from the Mac app, and only the Mac can ask for
   }
 });
 
+test('music controls only accept typed values', async () => {
+  const { ClientMessageSchema } = await import('../shared/schema.ts');
+  const ok = (m: object) => ClientMessageSchema.safeParse({ type: 'player-set', app: 'Music', ...m }).success;
+  assert.ok(ok({ seek: 42.5 }));
+  assert.ok(ok({ volume: 0, shuffle: true, repeat: 'one' }));
+  assert.ok(!ok({ volume: 101 }));
+  assert.ok(!ok({ volume: 5.5 }));
+  assert.ok(!ok({ seek: -1 }));
+  assert.ok(!ok({ repeat: 'sometimes' }));
+  assert.ok(!ok({ shuffle: 'true; do shell script "id"' }));
+  assert.ok(!ClientMessageSchema.safeParse({ type: 'player-set', app: 'Winamp', volume: 5 }).success);
+});
+
 test('revoking a device ends its session and live socket', async () => {
   const s = socket(LAN, { cookie: deviceCookie });
   assert.ok(await s.opened);

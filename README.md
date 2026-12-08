@@ -77,6 +77,7 @@ test/                 security test suite (node:test against a live server)
 
 - **App picker**: "Open app", "Switch to app" and "Quit app" buttons pick from the apps installed on the Mac, searchable and shown with their real icons. Buttons can use an app's own icon (`app:<Name>`). Icons are rendered once on the Mac by a small Swift helper and cached in the data folder.
 - **Now Playing card**: a wide tile showing what Music or Spotify is playing, with progress and previous / play-pause / next. Music cover art is read locally; Spotify art is online-only, so the card shows the Spotify icon instead. KDEKO only checks players that are running, and only while a card is on screen. The first time, macOS asks to let KDEKO control Music or Spotify.
+- **Music page**: the full controller. It shows what's playing, with a seek bar, play/pause, previous and next, shuffle, repeat, the music app's volume, and the playlist browser.
 - **Playlists**: the list button on the Now Playing card opens a playlist browser for the app you choose.
   - **Music:** lists every playlist, with its songs. Play a playlist in order, shuffled, or starting from any song.
   - **Spotify:** its Mac app doesn't let other apps list playlists, so you save playlist or album links once (Share → Copy link) and play them from there, in order or shuffled.

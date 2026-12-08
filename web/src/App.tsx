@@ -1,8 +1,9 @@
-import { Activity, AppWindow, GraduationCap, HardDrive, LayoutGrid, Loader2, Menu, Settings as SettingsIcon, Smartphone } from 'lucide-react';
+import { Activity, AppWindow, GraduationCap, Music as MusicNav, HardDrive, LayoutGrid, Loader2, Menu, Settings as SettingsIcon, Smartphone } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Deck } from './Deck.tsx';
 import { Apps } from './Apps.tsx';
 import { Student } from './student/Student.tsx';
+import { Music } from './Music.tsx';
 import { Devices } from './Devices.tsx';
 import { InstallHint } from './InstallHint.tsx';
 import { UpdateBanner } from './UpdateBanner.tsx';
@@ -111,6 +112,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         ))}
       </div>
       <div className="space-y-px">
+        <NavItem icon={<MusicNav size={15} />} label="Music" on={s.view === 'music'} onClick={() => go('music')} />
         <NavItem icon={<GraduationCap size={15} />} label="Student" on={s.view === 'student'} onClick={() => go('student')} />
         <NavItem icon={<Activity size={15} />} label="Monitor" on={s.view === 'monitor'} onClick={() => go('monitor')} />
         <NavItem icon={<AppWindow size={15} />} label="Apps" on={s.view === 'apps'} onClick={() => go('apps')} />
@@ -156,7 +158,7 @@ export function App() {
   if (!s.session.role) return <Pair />;
 
   const profile = active(s);
-  const main = s.view === 'student' ? <Student /> : s.view === 'apps' ? <Apps /> : s.view === 'storage' ? <Storage /> : s.view === 'monitor' ? <Monitor /> : s.view === 'devices' ? <Devices /> : s.view === 'settings' ? <Settings /> : <Deck />;
+  const main = s.view === 'music' ? <Music /> : s.view === 'student' ? <Student /> : s.view === 'apps' ? <Apps /> : s.view === 'storage' ? <Storage /> : s.view === 'monitor' ? <Monitor /> : s.view === 'devices' ? <Devices /> : s.view === 'settings' ? <Settings /> : <Deck />;
   const dot = s.conn === 'online' ? 'bg-ok' : s.conn === 'connecting' ? 'bg-[var(--c-yellow-fg)]' : 'bg-danger';
 
   return (

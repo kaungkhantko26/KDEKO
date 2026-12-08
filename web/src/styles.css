@@ -139,3 +139,11 @@ body {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Sliders (seek, volume): a thin track with a round thumb, in the theme's colors. */
+.kd-range { appearance: none; -webkit-appearance: none; height: 20px; background: transparent; cursor: pointer; }
+.kd-range::-webkit-slider-runnable-track { height: 4px; border-radius: 999px; background: var(--hover); }
+.kd-range::-moz-range-track { height: 4px; border-radius: 999px; background: var(--hover); }
+.kd-range::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; margin-top: -6px; border-radius: 50%; background: var(--fg); border: none; }
+.kd-range::-moz-range-thumb { width: 16px; height: 16px; border-radius: 50%; background: var(--fg); border: none; }
+.kd-range:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 999px; }

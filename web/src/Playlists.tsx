@@ -29,6 +29,17 @@ const mins = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).
 
 /** Browse playlists in the chosen music app and play one, shuffled or from a track. */
 export function PlaylistBrowser({ onClose, initialApp }: { onClose: () => void; initialApp?: Player }) {
+  return (
+    <Modal title="Playlists" onClose={onClose} width={520}>
+      <div className="px-5 pt-3 pb-5">
+        <PlaylistPanel initialApp={initialApp} onPlayed={onClose} />
+      </div>
+    </Modal>
+  );
+}
+
+/** The playlist list itself, for the Music page and the Now Playing card's window. */
+export function PlaylistPanel({ initialApp, onPlayed = () => {} }: { initialApp?: Player; onPlayed?: () => void }) {
   const [app, setApp] = useState<Player>(initialApp ?? ((store.get(APP_KEY) as Player) || 'Music'));
   const [shuffle, setShuffle] = useState(store.get(SHUFFLE_KEY) === '1');
   const choose = (a: Player) => {
@@ -41,8 +52,8 @@ export function PlaylistBrowser({ onClose, initialApp }: { onClose: () => void; 
   };
 
   return (
-    <Modal title="Playlists" onClose={onClose} width={520}>
-      <div className="flex items-center gap-2 px-5 pt-3">
+    <div>
+      <div className="flex items-center gap-2">
         <div className="flex rounded-md bg-hover p-0.5" role="tablist" aria-label="Music app">
           {(['Music', 'Spotify'] as const).map((a) => (
             <button
@@ -68,8 +79,8 @@ export function PlaylistBrowser({ onClose, initialApp }: { onClose: () => void; 
           <Shuffle size={14} /> Shuffle
         </button>
       </div>
-      <div className="px-5 pt-3 pb-5">{app === 'Music' ? <MusicPlaylists shuffle={shuffle} onPlayed={onClose} /> : <SpotifyPlaylists shuffle={shuffle} onPlayed={onClose} />}</div>
-    </Modal>
+      <div className="pt-3">{app === 'Music' ? <MusicPlaylists shuffle={shuffle} onPlayed={onPlayed} /> : <SpotifyPlaylists shuffle={shuffle} onPlayed={onPlayed} />}</div>
+    </div>
   );
 }
 

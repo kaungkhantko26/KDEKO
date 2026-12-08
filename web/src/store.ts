@@ -3,7 +3,7 @@ import { create } from 'zustand';
 import type { DeckButton, NowPlaying, Player, Profile, ServerMessage, Session, Stats } from '../../shared/schema.ts';
 import { api, uid } from './api.ts';
 
-export type View = 'deck' | 'student' | 'monitor' | 'apps' | 'storage' | 'devices' | 'settings';
+export type View = 'deck' | 'music' | 'student' | 'monitor' | 'apps' | 'storage' | 'devices' | 'settings';
 export type RunState = { status: 'running' | 'ok' | 'error'; message?: string; at: number; runId: string; progress?: { step: number; total: number } };
 export type Theme = 'system' | 'light' | 'dark';
 
@@ -48,6 +48,7 @@ type State = {
   /** Reference-counted: each Now Playing card on screen subscribes. */
   watchNowPlaying(on: boolean): void;
   player(app: Player, op: 'playpause' | 'next' | 'previous'): void;
+  playerSet(app: Player, settings: { seek?: number; volume?: number; shuffle?: boolean; repeat?: 'off' | 'one' | 'all' }): void;
 };
 
 let ws: WebSocket | null = null;
@@ -82,7 +83,7 @@ const storedTheme = (() => {
 /** `#monitor`, `#devices` or `#settings` open that page (used by the menu bar app). */
 const viewFromHash = (): View | null => {
   const h = location.hash.slice(1);
-  return (['deck', 'student', 'monitor', 'apps', 'storage', 'devices', 'settings'] as const).find((v) => v === h) ?? null;
+  return (['deck', 'music', 'student', 'monitor', 'apps', 'storage', 'devices', 'settings'] as const).find((v) => v === h) ?? null;
 };
 
 /** The host can always edit; devices only when the host allows it in Settings. */
@@ -214,6 +215,17 @@ export const useStore = create<State>((set, get) => ({
       set({ nowPlaying: { ...np, state: np.state === 'playing' ? 'paused' : 'playing', position, at: now } });
     }
     ws.send(JSON.stringify({ type: 'player', app, op }));
+  },
+
+  playerSet(app, settings) {
+    if (ws?.readyState !== WebSocket.OPEN) return get().notify('Not connected to the host', 'error');
+    // Optimistic, so sliders and toggles don't jump back while waiting for the next poll.
+    const np = get().nowPlaying;
+    if (np?.app === app) {
+      const { seek, ...rest } = settings;
+      set({ nowPlaying: { ...np, ...rest, ...(seek !== undefined ? { position: seek, at: Date.now() } : {}) } });
+    }
+    ws.send(JSON.stringify({ type: 'player-set', app, ...settings }));
   },
 
   requestUpdate() {

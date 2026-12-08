@@ -113,6 +113,15 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('stats'), on: z.boolean() }),
   z.object({ type: z.literal('nowplaying'), on: z.boolean() }),
   z.object({ type: z.literal('player'), app: z.enum(PLAYERS), op: z.enum(['playpause', 'next', 'previous']) }),
+  /** Seek, player volume, shuffle and repeat. Only these typed values ever reach AppleScript. */
+  z.object({
+    type: z.literal('player-set'),
+    app: z.enum(PLAYERS),
+    seek: z.number().min(0).max(86_400).optional(),
+    volume: z.number().int().min(0).max(100).optional(),
+    shuffle: z.boolean().optional(),
+    repeat: z.enum(['off', 'one', 'all']).optional(),
+  }),
   z.object({ type: z.literal('ping'), t: z.number().optional() }),
   /** Asks the Mac app to show its update prompt; the update is confirmed on the Mac. */
   z.object({ type: z.literal('request-update') }),
@@ -186,6 +195,11 @@ export type NowPlaying = {
   key: string;
   /** URL of the cover art served by KDEKO, or null to show the player's app icon. */
   artwork: string | null;
+  shuffle: boolean | null;
+  /** Spotify only has on/off, reported as 'all' or 'off'. */
+  repeat: 'off' | 'one' | 'all' | null;
+  /** The player's own volume, 0–100. */
+  volume: number | null;
 };
 
 export type Container = { id: string; name: string; image: string; state: string; status: string; ports: string };

@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.6
+- **Music** page: a full controller for Music or Spotify on the Mac. It shows cover art and the song, and has a seek bar, previous, play/pause and next, shuffle, repeat (off, all or one; Spotify only has on or off), a volume slider for the music app, and your playlists. Works from the Mac, iPhone and iPad.
+
 ## 0.1.5
 - The Playlists button on the Now Playing card has its own space, so it's visible on phones instead of covering the song title.
 - When a button is blocked because KDEKO can't press keys yet, KDEKO asks macOS for Accessibility permission straight away, opening System Settings at the right place. **Settings → Permissions** shows whether it's allowed and has an **Allow…** button.
