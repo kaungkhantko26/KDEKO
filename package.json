@@ -1,0 +1,48 @@
+{
+  "name": "kdeko",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Your device. Your control. A local-first control deck for macOS.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.5"
+  },
+  "scripts": {
+    "dev:server": "tsx watch server/src/index.ts",
+    "dev:web": "vite --config web/vite.config.ts",
+    "build": "vite build --config web/vite.config.ts",
+    "start": "tsx server/src/index.ts",
+    "typecheck": "tsc -p server/tsconfig.json --noEmit && tsc -p web/tsconfig.json --noEmit",
+    "bundle:server": "esbuild server/src/index.ts --bundle --platform=node --format=esm --target=node22.5 --outfile=build/app/server/kdeko.mjs --banner:js=\"import { createRequire as __kdekoRequire } from 'node:module'; const require = __kdekoRequire(import.meta.url);\" --log-level=warning",
+    "test": "tsx --test test/*.test.ts",
+    "package:mac": "bash scripts/package-macos.sh"
+  },
+  "dependencies": {
+    "@fastify/static": "^8.2.0",
+    "@fastify/websocket": "^11.2.0",
+    "fastify": "^5.4.0",
+    "qrcode": "^1.5.4",
+    "tsx": "^4.20.3",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@dnd-kit/core": "^6.3.1",
+    "@dnd-kit/sortable": "^10.0.0",
+    "@dnd-kit/utilities": "^3.2.2",
+    "@tailwindcss/vite": "^4.1.11",
+    "@types/node": "^24.0.15",
+    "@types/qrcode": "^1.5.5",
+    "@types/react": "^19.1.8",
+    "@types/react-dom": "^19.1.6",
+    "@types/ws": "^8.18.1",
+    "@vitejs/plugin-react": "^4.7.0",
+    "esbuild": "^0.28.2",
+    "lucide-react": "^0.525.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "tailwindcss": "^4.1.11",
+    "typescript": "^5.8.3",
+    "vite": "^7.0.5",
+    "zustand": "^5.0.6"
+  }
+}

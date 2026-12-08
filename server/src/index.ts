@@ -1,0 +1,465 @@
+import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
+import fastifyStatic from '@fastify/static';
+import fastifyWebsocket from '@fastify/websocket';
+import type { WebSocket } from 'ws';
+import QRCode from 'qrcode';
+import { existsSync, statfsSync } from 'node:fs';
+import { cpus, freemem, loadavg, totalmem, uptime } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { randomUUID } from 'node:crypto';
+import { execFile } from 'node:child_process';
+import { z } from 'zod';
+import {
+  ClientMessageSchema,
+  approvalKeys,
+  ContainerName,
+  ProfileSchema,
+  type DeviceInfo,
+  type PairingInfo,
+  type Profile,
+  type ServerMessage,
+  type Session,
+  type Stats,
+} from '../../shared/schema.ts';
+import { claimRequest, createRequest, currentCode, decideRequest, pairWithCode, pendingRequests, rateLimit, resolveSession, rotateCode } from './auth.ts';
+import { docker, execute, listContainers } from './actions.ts';
+import { dataDir, devices, getSetting, log, profiles, recentLogs, setSetting } from './db.ts';
+import { allowedHostnames, findPort, hostnameOf, isPrivateAddress, lanAddresses, normalizeIp } from './net.ts';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+// The packaged app ships the web build next to a bundled server and passes its location in.
+const webDist = process.env.KDEKO_WEB_DIR ?? join(root, 'web', 'dist');
+const supervised = process.env.KDEKO_SUPERVISED === '1';
+
+const preferredPort = Number(process.env.PORT) || getSetting('port', 8080);
+const port = await findPort(preferredPort);
+if (port !== preferredPort) log('warn', 'server', `Port ${preferredPort} is in use; using ${port} instead.`);
+
+const app = Fastify({ logger: false, bodyLimit: 1024 * 1024, trustProxy: false });
+await app.register(fastifyWebsocket, { options: { maxPayload: 16 * 1024 } });
+
+declare module 'fastify' {
+  interface FastifyRequest {
+    session: Session;
+  }
+}
+
+app.decorateRequest('session', null as never);
+
+// ---------- network guard: private clients, known hostnames, same origin ----------
+let hostnames = allowedHostnames();
+setInterval(() => (hostnames = allowedHostnames()), 30_000).unref();
+
+app.addHook('onRequest', async (req, reply) => {
+  if (!isPrivateAddress(req.socket.remoteAddress)) return reply.code(403).send({ error: 'Only local network clients are allowed' });
+
+  const host = req.headers.host ?? '';
+  if (!hostnames.has(hostnameOf(host))) return reply.code(421).send({ error: 'Unrecognised host' }); // DNS rebinding
+
+  const origin = req.headers.origin;
+  if (origin) {
+    let ok = false;
+    try {
+      ok = new URL(origin).host.toLowerCase() === host.toLowerCase();
+    } catch {}
+    if (!ok) return reply.code(403).send({ error: 'Cross-origin request refused' });
+  }
+  // Custom header forces a CORS preflight that we never answer, blocking cross-site form posts.
+  if (req.url.startsWith('/api/') && req.method !== 'GET' && req.headers['x-kdeko'] !== '1') {
+    return reply.code(403).send({ error: 'Missing X-KDEKO header' });
+  }
+
+  reply.header('x-content-type-options', 'nosniff');
+  reply.header('referrer-policy', 'no-referrer');
+  reply.header('x-frame-options', 'DENY');
+  reply.header(
+    'content-security-policy',
+    `default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src 'self' ws://${host} wss://${host}; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`,
+  );
+  req.session = resolveSession(req);
+});
+
+const requireAuth = async (req: FastifyRequest, reply: FastifyReply) => {
+  if (!req.session.role) return reply.code(401).send({ error: 'Not paired' });
+  if (req.session.role === 'device') devices.touch(req.session.device.id);
+};
+const requireHost = async (req: FastifyRequest, reply: FastifyReply) => {
+  if (req.session.role !== 'host') return reply.code(403).send({ error: 'Only available on the host computer' });
+};
+
+function parse<T>(schema: z.ZodType<T>, data: unknown, reply: FastifyReply): T | undefined {
+  const r = schema.safeParse(data);
+  if (!r.success) {
+    reply.code(400).send({ error: r.error.issues.map((i) => `${i.path.join('.') || 'body'}: ${i.message}`).join('; ') });
+    return;
+  }
+  return r.data;
+}
+
+// ---------- realtime ----------
+type Client = { ws: WebSocket; session: Session; stats: boolean };
+const clients = new Set<Client>();
+function send(c: Client, msg: ServerMessage) {
+  if (c.ws.readyState === c.ws.OPEN) c.ws.send(JSON.stringify(msg));
+}
+function broadcast(msg: ServerMessage, filter: (c: Client) => boolean = () => true) {
+  for (const c of clients) if (filter(c)) send(c, msg);
+}
+const toHosts = (msg: ServerMessage) => broadcast(msg, (c) => c.session.role === 'host');
+
+// ---------- session & pairing ----------
+app.get('/api/session', async (req) => req.session);
+
+const Name = z.string().trim().min(1).max(40);
+app.post('/api/pair', async (req, reply) => {
+  const ip = normalizeIp(req.socket.remoteAddress);
+  if (!rateLimit(`pair:${ip}`, 5, 60_000)) return reply.code(429).send({ error: 'Too many attempts. Wait a minute.' });
+  const body = parse(z.object({ code: z.string().regex(/^\d{6}$/), name: Name }), req.body, reply);
+  if (!body) return;
+  if (!pairWithCode(reply, body.code, body.name)) {
+    log('warn', 'pairing', `Wrong pairing code from ${ip}`);
+    return reply.code(403).send({ error: 'That code is wrong or expired.' });
+  }
+  toHosts({ type: 'pairing-changed' });
+  return { ok: true };
+});
+
+app.post('/api/pair/request', async (req, reply) => {
+  const ip = normalizeIp(req.socket.remoteAddress);
+  if (!rateLimit(`req:${ip}`, 3, 60_000)) return reply.code(429).send({ error: 'Too many requests. Wait a minute.' });
+  const body = parse(z.object({ name: Name }), req.body, reply);
+  if (!body) return;
+  try {
+    const r = createRequest(body.name, ip);
+    toHosts({ type: 'pairing-changed' });
+    return { secret: r.secret };
+  } catch (e) {
+    return reply.code(429).send({ error: (e as Error).message });
+  }
+});
+
+app.post('/api/pair/claim', async (req, reply) => {
+  const body = parse(z.object({ secret: z.string().min(10).max(100) }), req.body, reply);
+  if (!body) return;
+  const status = claimRequest(reply, body.secret);
+  if (status === 'approved') toHosts({ type: 'pairing-changed' });
+  return { status };
+});
+
+app.post('/api/logout', { preHandler: requireAuth }, async (req, reply) => {
+  if (req.session.role === 'device') {
+    devices.remove(req.session.device.id);
+    closeDevice(req.session.device.id);
+  }
+  reply.header('set-cookie', 'kdeko_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0');
+  return { ok: true };
+});
+
+// ---------- host: pairing & devices ----------
+app.get('/api/host/pairing', { preHandler: requireHost }, async (): Promise<PairingInfo> => {
+  const { code, expiresAt } = currentCode();
+  const urls = lanAddresses().map((ip) => `http://${ip}:${port}`);
+  const qrTarget = urls[0] ? `${urls[0]}/#pair=${code}` : '';
+  const qrSvg = qrTarget ? await QRCode.toString(qrTarget, { type: 'svg', margin: 0, color: { dark: '#37352f', light: '#00000000' } }) : '';
+  return { code, expiresAt, urls, qrSvg, requests: pendingRequests() };
+});
+app.post('/api/host/pairing/rotate', { preHandler: requireHost }, async () => {
+  rotateCode();
+  return { ok: true };
+});
+app.post('/api/host/pairing/requests/:id', { preHandler: requireHost }, async (req, reply) => {
+  const body = parse(z.object({ approve: z.boolean() }), req.body, reply);
+  if (!body) return;
+  if (!decideRequest((req.params as { id: string }).id, body.approve)) return reply.code(404).send({ error: 'Request expired' });
+  toHosts({ type: 'pairing-changed' });
+  return { ok: true };
+});
+
+function closeDevice(id: string) {
+  for (const c of clients) if (c.session.role === 'device' && c.session.device.id === id) c.ws.close(4401, 'Access revoked');
+}
+app.get('/api/host/devices', { preHandler: requireHost }, async (): Promise<DeviceInfo[]> => {
+  const online = new Set([...clients].flatMap((c) => (c.session.role === 'device' ? [c.session.device.id] : [])));
+  return devices.list().map((d) => ({ id: d.id, name: d.name, createdAt: d.created_at, lastSeen: d.last_seen, online: online.has(d.id) }));
+});
+app.delete('/api/host/devices/:id', { preHandler: requireHost }, async (req, reply) => {
+  const { id } = req.params as { id: string };
+  if (!devices.remove(id)) return reply.code(404).send({ error: 'Unknown device' });
+  closeDevice(id);
+  log('info', 'pairing', `Device access revoked (${id.slice(0, 8)})`);
+  toHosts({ type: 'pairing-changed' });
+  return { ok: true };
+});
+
+app.get('/api/host/logs', { preHandler: requireHost }, async () => recentLogs());
+app.get('/api/host/settings', { preHandler: requireHost }, async () => ({ port: getSetting('port', 8080), activePort: port, dataDir }));
+app.put('/api/host/settings', { preHandler: requireHost }, async (req, reply) => {
+  const body = parse(z.object({ port: z.number().int().min(1024).max(65535) }), req.body, reply);
+  if (!body) return;
+  setSetting('port', body.port);
+  log('info', 'settings', `Port set to ${body.port} (applies after restart)`);
+  return { ok: true };
+});
+
+// ---------- profiles ----------
+/** Host-approved actions (shell commands, opening paths) that already exist anywhere, macro steps included. */
+function approvedActions(): Set<string> {
+  const s = new Set<string>();
+  for (const p of profiles.list()) for (const pg of p.pages) for (const b of pg.buttons) for (const k of approvalKeys(b.action)) s.add(k);
+  return s;
+}
+/** Paired devices can rearrange and reuse approved commands (also inside macros) but never introduce new ones. */
+function checkDeviceEdit(req: FastifyRequest, reply: FastifyReply, list: Profile[]): boolean {
+  if (req.session.role === 'host') return true;
+  const approved = approvedActions();
+  for (const p of list)
+    for (const pg of p.pages)
+      for (const b of pg.buttons)
+        if (approvalKeys(b.action).some((k) => !approved.has(k))) {
+          reply.code(403).send({ error: `"${b.label || 'Button'}": commands and file paths can only be added or changed on the host computer.` });
+          return false;
+        }
+  return true;
+}
+function profilesChanged(by: string) {
+  broadcast({ type: 'profiles-changed' });
+  log('info', 'profiles', `Profiles changed by ${by}`);
+}
+const who = (s: Session) => (s.role === 'device' ? s.device.name : 'host');
+
+app.get('/api/profiles', { preHandler: requireAuth }, async () => ({ profiles: profiles.list(), active: getSetting('activeProfile', '') }));
+
+app.put('/api/profiles/:id', { preHandler: requireAuth }, async (req, reply) => {
+  const p = parse(ProfileSchema, req.body, reply);
+  if (!p) return;
+  if (p.id !== (req.params as { id: string }).id) return reply.code(400).send({ error: 'id mismatch' });
+  if (!checkDeviceEdit(req, reply, [p])) return;
+  profiles.save(p);
+  profilesChanged(who(req.session));
+  return p;
+});
+
+app.post('/api/profiles/import', { preHandler: requireAuth }, async (req, reply) => {
+  const list = parse(z.array(ProfileSchema).min(1).max(50), req.body, reply);
+  if (!list) return;
+  if (!checkDeviceEdit(req, reply, list)) return;
+  const existing = new Set(profiles.list().map((p) => p.id));
+  for (const p of list) profiles.save(existing.has(p.id) ? { ...p, id: randomUUID() } : p);
+  profilesChanged(who(req.session));
+  return { imported: list.length };
+});
+
+app.delete('/api/profiles/:id', { preHandler: requireAuth }, async (req, reply) => {
+  const { id } = req.params as { id: string };
+  if (profiles.list().length <= 1) return reply.code(400).send({ error: 'Keep at least one profile' });
+  if (!profiles.remove(id)) return reply.code(404).send({ error: 'Unknown profile' });
+  if (getSetting('activeProfile', '') === id) setSetting('activeProfile', profiles.list()[0].id);
+  profilesChanged(who(req.session));
+  return { ok: true };
+});
+
+app.put('/api/active-profile', { preHandler: requireAuth }, async (req, reply) => {
+  const body = parse(z.object({ id: z.string() }), req.body, reply);
+  if (!body) return;
+  if (!profiles.get(body.id)) return reply.code(404).send({ error: 'Unknown profile' });
+  setSetting('activeProfile', body.id);
+  return { ok: true };
+});
+
+// ---------- system stats (only computed while someone is watching) ----------
+let lastCpu = cpus();
+function sampleStats(): Stats {
+  const now = cpus();
+  let idle = 0, total = 0;
+  now.forEach((c, i) => {
+    const prev = lastCpu[i]?.times ?? { user: 0, nice: 0, sys: 0, idle: 0, irq: 0 };
+    const t = c.times;
+    idle += t.idle - prev.idle;
+    total += t.user + t.nice + t.sys + t.idle + t.irq - (prev.user + prev.nice + prev.sys + prev.idle + prev.irq);
+  });
+  lastCpu = now;
+  let diskFree = 0, diskTotal = 0;
+  try {
+    const fs = statfsSync(existsSync('/System/Volumes/Data') ? '/System/Volumes/Data' : '/');
+    diskFree = fs.bavail * fs.bsize;
+    diskTotal = fs.blocks * fs.bsize;
+  } catch {}
+  return {
+    ts: Date.now(),
+    cpu: total ? Math.round((1 - idle / total) * 100) : 0,
+    memory: memUsed,
+    memoryTotal: totalmem(),
+    diskFree,
+    diskTotal,
+    netIn: net.inRate,
+    netOut: net.outRate,
+    load: loadavg().map((n) => Math.round(n * 100) / 100),
+    uptime: Math.round(uptime()),
+    cores: now.length,
+  };
+}
+// Byte counters per interface from `netstat -ib`; the <Link#> rows hold one total per interface.
+const net = { in: 0, out: 0, at: 0, inRate: 0, outRate: 0 };
+function refreshNetwork() {
+  execFile('netstat', ['-ibn'], (err, out) => {
+    if (err) return;
+    let inB = 0, outB = 0;
+    for (const line of out.split('\n').slice(1)) {
+      const c = line.trim().split(/\s+/);
+      if (c.length < 10 || !c[2]?.startsWith('<Link') || c[0].startsWith('lo')) continue;
+      // Interfaces without a MAC address have one column fewer.
+      const off = c.length >= 11 ? 0 : -1;
+      inB += Number(c[6 + off]) || 0;
+      outB += Number(c[9 + off]) || 0;
+    }
+    const now = Date.now();
+    if (net.at) {
+      const secs = (now - net.at) / 1000;
+      net.inRate = Math.max(0, Math.round((inB - net.in) / secs));
+      net.outRate = Math.max(0, Math.round((outB - net.out) / secs));
+    }
+    Object.assign(net, { in: inB, out: outB, at: now });
+  });
+}
+refreshNetwork();
+// os.freemem() on macOS counts file cache as used, so read "app + wired + compressed" from vm_stat like Activity Monitor.
+let memUsed = totalmem() - freemem();
+function refreshMemory() {
+  execFile('vm_stat', (err, out) => {
+    if (err) return;
+    const page = Number(out.match(/page size of (\d+)/)?.[1] ?? 16384);
+    const n = (label: string) => Number(out.match(new RegExp(`${label}:\\s+(\\d+)`))?.[1] ?? 0);
+    const used = (n('Anonymous pages') - n('Pages purgeable') + n('Pages wired down') + n('Pages occupied by compressor')) * page;
+    if (used > 0) memUsed = used;
+  });
+}
+refreshMemory();
+setInterval(() => {
+  const watchers = [...clients].filter((c) => c.stats);
+  if (!watchers.length) return;
+  refreshMemory();
+  refreshNetwork();
+  const stats = sampleStats();
+  for (const c of watchers) send(c, { type: 'stats', stats });
+}, 2000).unref();
+
+// ---------- Docker ----------
+app.get('/api/docker/containers', { preHandler: requireAuth }, async () => listContainers());
+app.post('/api/docker/containers/:name', { preHandler: requireHost }, async (req, reply) => {
+  const name = parse(ContainerName, (req.params as { name: string }).name, reply);
+  const body = parse(z.object({ op: z.enum(['start', 'stop', 'restart']) }), req.body, reply);
+  if (!name || !body) return;
+  try {
+    const message = await docker(body.op, name);
+    log('info', 'docker', `host: ${message}`);
+    return { message };
+  } catch (e) {
+    return reply.code(502).send({ error: (e as Error).message });
+  }
+});
+
+// ---------- WebSocket ----------
+/** In-flight runs, so a client can stop a long command or macro. */
+const runs = new Map<string, { controller: AbortController; owner: string }>();
+
+app.get('/ws', { websocket: true }, (ws, req) => {
+  const session = req.session;
+  if (!session.role) {
+    ws.close(4401, 'Not paired');
+    return;
+  }
+  const client: Client = { ws, session, stats: false };
+  clients.add(client);
+  send(client, { type: 'hello', role: session.role });
+  if (session.role === 'device') toHosts({ type: 'pairing-changed' });
+
+  ws.on('message', async (raw) => {
+    let data: unknown;
+    try {
+      data = JSON.parse(raw.toString());
+    } catch {
+      return;
+    }
+    const parsed = ClientMessageSchema.safeParse(data);
+    if (!parsed.success) return;
+    const msg = parsed.data;
+    if (msg.type === 'ping') return send(client, { type: 'pong', t: msg.t });
+    if (msg.type === 'stats') {
+      client.stats = msg.on;
+      if (msg.on) send(client, { type: 'stats', stats: sampleStats() });
+      return;
+    }
+    if (msg.type === 'stop') {
+      const r = runs.get(msg.runId);
+      // The owner (same device, even after reconnecting) or the host may stop a run.
+      if (r && (session.role === 'host' || r.owner === who(session))) r.controller.abort();
+      return;
+    }
+
+    // run: the client names a button; the action itself always comes from stored config.
+    const reply = (status: 'running' | 'ok' | 'error', message?: string, progress?: { step: number; total: number }) =>
+      send(client, { type: 'result', runId: msg.runId, buttonId: msg.buttonId, status, message, progress });
+    // Revoked devices must not keep executing on an open socket.
+    if (session.role === 'device' && !devices.list().some((d) => d.id === session.device.id)) return ws.close(4401, 'Access revoked');
+    if (!rateLimit(`run:${who(session)}`, 15, 1000)) return reply('error', 'Slow down');
+    const button = profiles.get(msg.profileId)?.pages.flatMap((p) => p.buttons).find((b) => b.id === msg.buttonId);
+    if (!button) return reply('error', 'Button no longer exists');
+    if (button.confirm && !msg.confirmed) return reply('error', 'Confirmation required');
+
+    if (runs.has(msg.runId)) return;
+    const controller = new AbortController();
+    runs.set(msg.runId, { controller, owner: who(session) });
+    reply('running', undefined, button.action.type === 'macro' ? { step: 0, total: button.action.steps.length } : undefined);
+    const started = Date.now();
+    try {
+      const out = await execute(button.action, {
+        signal: controller.signal,
+        onProgress: (step, total) => reply('running', undefined, { step, total }),
+      });
+      reply('ok', out);
+      log('info', 'action', `${who(session)} ran "${button.label}" (${button.action.type}) in ${Date.now() - started}ms`);
+    } catch (e) {
+      const m = (e as Error).message;
+      reply('error', m);
+      log(controller.signal.aborted ? 'warn' : 'error', 'action', `${who(session)} ran "${button.label}" (${button.action.type}): ${m}`);
+    } finally {
+      runs.delete(msg.runId);
+    }
+  });
+  ws.on('close', () => {
+    clients.delete(client);
+    if (session.role === 'device') toHosts({ type: 'pairing-changed' });
+  });
+});
+
+// ---------- web app ----------
+if (existsSync(webDist)) {
+  // Wildcard mode looks files up per request, so rebuilding the web app needs no restart.
+  await app.register(fastifyStatic, { root: webDist });
+  app.setNotFoundHandler((req, reply) => {
+    if (req.method === 'GET' && !req.url.startsWith('/api/')) return reply.sendFile('index.html');
+    return reply.code(404).send({ error: 'Not found' });
+  });
+} else {
+  app.get('/', async () => 'KDEKO server is running. Build the web app with `npm run build`, or use `npm run dev:web` for development.');
+}
+
+// Binds all interfaces so phones can connect; the onRequest guard rejects non-private clients.
+await app.listen({ port, host: '0.0.0.0' });
+log('info', 'server', `KDEKO is running on port ${port}`);
+if (supervised) {
+  // Machine-readable line for the menu bar app.
+  console.log(`KDEKO_READY ${JSON.stringify({ port, urls: lanAddresses().map((ip) => `http://${ip}:${port}`) })}`);
+  // The menu bar app holds our stdin open; if it goes away, so do we.
+  process.stdin.on('end', () => process.exit(0));
+  process.stdin.resume();
+} else {
+  console.log(`\n  KDEKO  ·  Your device. Your control.\n\n  Host:    http://localhost:${port}`);
+  for (const ip of lanAddresses()) console.log(`  Devices: http://${ip}:${port}`);
+  console.log('');
+}
+
+const shutdown = () => app.close().finally(() => process.exit(0));
+process.on('SIGTERM', shutdown);
+process.on('SIGINT', shutdown);

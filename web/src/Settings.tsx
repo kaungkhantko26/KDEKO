@@ -1,0 +1,183 @@
+import { Copy, Download, Trash2 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import type { LogEntry, Profile } from '../../shared/schema.ts';
+import { api, download, uid } from './api.ts';
+import { useStore, type Theme } from './store.ts';
+import { Button, inputClass, SectionTitle } from './ui.tsx';
+
+function Row({ title, desc, children }: { title: string; desc?: string; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-col gap-2 border-b border-line py-3 sm:flex-row sm:items-center sm:gap-6">
+      <div className="min-w-0 flex-1">
+        <div className="text-sm">{title}</div>
+        {desc && <div className="text-xs text-muted">{desc}</div>}
+      </div>
+      <div className="shrink-0">{children}</div>
+    </div>
+  );
+}
+
+/** Fresh ids so a duplicate never collides with the source profile. */
+const cloneProfile = (p: Profile, name: string): Profile => ({
+  ...p,
+  id: uid(),
+  name,
+  pages: p.pages.map((pg) => ({ ...pg, id: uid(), buttons: pg.buttons.map((b) => ({ ...b, id: uid() })) })),
+});
+
+export function Settings() {
+  const s = useStore();
+  const isHost = s.session?.role === 'host';
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [port, setPort] = useState('');
+  const [activePort, setActivePort] = useState(0);
+  const [dataDir, setDataDir] = useState('');
+  const [logs, setLogs] = useState<LogEntry[]>([]);
+
+  useEffect(() => {
+    if (!isHost) return;
+    api<{ port: number; activePort: number; dataDir: string }>('/api/host/settings').then((r) => {
+      setPort(String(r.port));
+      setActivePort(r.activePort);
+      setDataDir(r.dataDir);
+    });
+    api<LogEntry[]>('/api/host/logs').then(setLogs);
+  }, [isHost]);
+
+  async function importFile(f: File) {
+    try {
+      const data = JSON.parse(await f.text());
+      const list = Array.isArray(data) ? data : [data];
+      const r = await api<{ imported: number }>('/api/profiles/import', { body: list });
+      await s.loadProfiles();
+      s.notify(`Imported ${r.imported} profile${r.imported === 1 ? '' : 's'}`, 'ok');
+    } catch (e) {
+      s.notify(`Import failed: ${(e as Error).message}`, 'error');
+    }
+  }
+
+  return (
+    <div className="mx-auto w-full max-w-[760px] px-4 pt-5 pb-24 sm:px-10 sm:pt-12">
+      <h1 className="mb-8 text-[28px] font-bold sm:text-[36px]">Settings</h1>
+
+      <SectionTitle
+        right={
+          <Button variant="ghost" size="sm" onClick={() => s.updateProfile({ id: uid(), name: 'Untitled', columns: 4, pages: [{ id: uid(), name: 'Main', buttons: [] }] }).then(() => s.notify('Profile created', 'ok')).catch(() => {})}>
+            + New profile
+          </Button>
+        }
+      >
+        Profiles
+      </SectionTitle>
+      {s.profiles.map((p) => (
+        <div key={p.id} className="group flex items-center gap-2 border-b border-line py-2">
+          <button type="button" className="min-w-0 flex-1 truncate text-left text-sm hover:underline" onClick={() => s.setActive(p.id)}>
+            {p.name}
+            {p.id === s.activeId && <span className="ml-2 rounded px-1.5 py-0.5 text-[11px]" style={{ background: 'var(--c-blue-bg)', color: 'var(--c-blue-fg)' }}>Active</span>}
+          </button>
+          <span className="text-xs text-faint">{p.pages.reduce((n, pg) => n + pg.buttons.length, 0)} buttons</span>
+          <Button variant="ghost" size="sm" aria-label={`Duplicate ${p.name}`} title="Duplicate" onClick={() => s.updateProfile(cloneProfile(p, `${p.name} copy`)).catch(() => {})}>
+            <Copy size={14} />
+          </Button>
+          <Button variant="ghost" size="sm" aria-label={`Export ${p.name}`} title="Export" onClick={() => download(`kdeko-${p.name.toLowerCase().replace(/\W+/g, '-')}.json`, p)}>
+            <Download size={14} />
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label={`Delete ${p.name}`}
+            title="Delete"
+            disabled={s.profiles.length <= 1}
+            onClick={() => {
+              if (!confirm(`Delete the profile “${p.name}”? This can't be undone.`)) return;
+              api(`/api/profiles/${p.id}`, { method: 'DELETE' })
+                .then(() => s.loadProfiles())
+                .catch((e) => s.notify(e.message, 'error'));
+            }}
+          >
+            <Trash2 size={14} />
+          </Button>
+        </div>
+      ))}
+      <div className="flex gap-2 pt-3">
+        <Button size="sm" onClick={() => download('kdeko-profiles.json', s.profiles)}>
+          Export all
+        </Button>
+        <Button size="sm" onClick={() => fileRef.current?.click()}>
+          Import…
+        </Button>
+        <input
+          ref={fileRef}
+          type="file"
+          accept="application/json,.json"
+          className="hidden"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) importFile(f);
+            e.target.value = '';
+          }}
+        />
+      </div>
+
+      <SectionTitle>Appearance</SectionTitle>
+      <Row title="Theme" desc="Stored on this device only.">
+        <select className={inputClass.replace('w-full', 'w-44')} value={s.theme} onChange={(e) => s.setTheme(e.target.value as Theme)}>
+          <option value="system">Use system setting</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+      </Row>
+
+      {isHost && (
+        <>
+          <SectionTitle>Server</SectionTitle>
+          <Row title="Port" desc={`Running on ${activePort}. Changes apply after restarting KDEKO. If the port is taken, the next free one is used.`}>
+            <form
+              className="flex gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                api('/api/host/settings', { method: 'PUT', body: { port: Number(port) } })
+                  .then(() => s.notify('Port saved. Restart KDEKO to apply.', 'ok'))
+                  .catch((err) => s.notify(err.message, 'error'));
+              }}
+            >
+              <input className={`${inputClass.replace('w-full', 'w-24')} tabular-nums`} inputMode="numeric" value={port} onChange={(e) => setPort(e.target.value.replace(/\D/g, '').slice(0, 5))} />
+              <Button type="submit">Save</Button>
+            </form>
+          </Row>
+          <Row title="Data folder" desc="Profiles, devices and logs. Nothing leaves this Mac.">
+            <span className="font-mono text-xs break-all text-muted">{dataDir}</span>
+          </Row>
+
+          <SectionTitle right={<Button variant="ghost" size="sm" onClick={() => api<LogEntry[]>('/api/host/logs').then(setLogs)}>Refresh</Button>}>Activity log</SectionTitle>
+          <div className="max-h-[420px] overflow-auto font-mono text-xs">
+            {logs.length === 0 && <p className="py-3 font-sans text-faint">Nothing yet.</p>}
+            {logs.map((l) => (
+              <div key={l.id} className="flex gap-3 border-b border-line py-1.5">
+                <span className="shrink-0 text-faint tabular-nums">{new Date(l.ts).toLocaleTimeString()}</span>
+                <span className="w-16 shrink-0 text-muted">{l.source}</span>
+                <span className={l.level === 'error' ? 'text-danger' : l.level === 'warn' ? 'text-[var(--c-orange-fg)]' : ''}>{l.message}</span>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+
+      {s.session?.role === 'device' && (
+        <>
+          <SectionTitle>This device</SectionTitle>
+          <Row title={s.session.device.name} desc="Disconnecting removes this device's access. You'll need to pair again.">
+            <Button
+              variant="danger"
+              onClick={() => {
+                if (confirm('Disconnect this device?')) api('/api/logout', { body: {} }).then(() => location.reload());
+              }}
+            >
+              Disconnect
+            </Button>
+          </Row>
+        </>
+      )}
+    </div>
+  );
+}

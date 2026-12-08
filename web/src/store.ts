@@ -1,0 +1,227 @@
+import { create } from 'zustand';
+import type { DeckButton, Profile, ServerMessage, Session, Stats } from '../../shared/schema.ts';
+import { api, uid } from './api.ts';
+
+export type View = 'deck' | 'monitor' | 'devices' | 'settings';
+export type RunState = { status: 'running' | 'ok' | 'error'; message?: string; at: number; runId: string; progress?: { step: number; total: number } };
+export type Theme = 'system' | 'light' | 'dark';
+
+type State = {
+  session: Session | undefined;
+  profiles: Profile[];
+  activeId: string;
+  pageId: string;
+  view: View;
+  editing: boolean;
+  conn: 'connecting' | 'online' | 'offline';
+  stats: Stats | null;
+  /** Recent samples for sparklines (newest last). */
+  history: Stats[];
+  /** WebSocket round trip to the host, in ms. */
+  rtt: number | null;
+  runs: Record<string, RunState>;
+  toast: { text: string; tone: 'ok' | 'error' | 'info'; id: number } | null;
+  theme: Theme;
+  pairingVersion: number;
+
+  loadSession(): Promise<void>;
+  loadProfiles(): Promise<void>;
+  setActive(id: string): void;
+  setPage(id: string): void;
+  setView(v: View): void;
+  setEditing(on: boolean): void;
+  updateProfile(p: Profile): Promise<void>;
+  run(b: DeckButton, confirmed?: boolean): void;
+  stop(buttonId: string): void;
+  notify(text: string, tone?: 'ok' | 'error' | 'info'): void;
+  setTheme(t: Theme): void;
+  connect(): void;
+  watchStats(on: boolean): void;
+};
+
+let ws: WebSocket | null = null;
+let retry = 0;
+let wantStats = false;
+
+const storedTheme = (() => {
+  try {
+    return (localStorage.getItem('kdeko-theme') as Theme) || 'system';
+  } catch {
+    return 'system';
+  }
+})();
+
+/** `#monitor`, `#devices` or `#settings` open that page (used by the menu bar app). */
+const viewFromHash = (): View | null => {
+  const h = location.hash.slice(1);
+  return h === 'monitor' || h === 'devices' || h === 'settings' || h === 'deck' ? h : null;
+};
+
+export const active = (s: Pick<State, 'profiles' | 'activeId'>) => s.profiles.find((p) => p.id === s.activeId) ?? s.profiles[0];
+
+export const useStore = create<State>((set, get) => ({
+  session: undefined,
+  profiles: [],
+  activeId: '',
+  pageId: '',
+  view: viewFromHash() ?? 'deck',
+  editing: false,
+  conn: 'connecting',
+  stats: null,
+  history: [],
+  rtt: null,
+  runs: {},
+  toast: null,
+  theme: storedTheme,
+  pairingVersion: 0,
+
+  async loadSession() {
+    const session = await api<Session>('/api/session').catch(() => ({ role: null }) as Session);
+    set({ session });
+    if (session.role) {
+      await get().loadProfiles();
+      get().connect();
+    }
+  },
+
+  async loadProfiles() {
+    const { profiles, active: serverActive } = await api<{ profiles: Profile[]; active: string }>('/api/profiles');
+    const keep = profiles.some((p) => p.id === get().activeId) ? get().activeId : '';
+    let local = '';
+    try {
+      local = localStorage.getItem('kdeko-profile') ?? '';
+    } catch {}
+    const activeId = keep || (profiles.some((p) => p.id === local) ? local : '') || serverActive || profiles[0]?.id || '';
+    const prof = profiles.find((p) => p.id === activeId);
+    const pageId = prof?.pages.some((pg) => pg.id === get().pageId) ? get().pageId : (prof?.pages[0]?.id ?? '');
+    set({ profiles, activeId, pageId });
+  },
+
+  setActive(id) {
+    const p = get().profiles.find((x) => x.id === id);
+    if (!p) return;
+    set({ activeId: id, pageId: p.pages[0]?.id ?? '', view: 'deck' });
+    try {
+      localStorage.setItem('kdeko-profile', id);
+    } catch {}
+    api('/api/active-profile', { method: 'PUT', body: { id } }).catch(() => {});
+  },
+  setPage: (pageId) => set({ pageId }),
+  setView: (view) => set({ view }),
+  setEditing: (editing) => set({ editing }),
+
+  async updateProfile(p) {
+    const prev = get().profiles;
+    const exists = prev.some((x) => x.id === p.id);
+    set({ profiles: exists ? prev.map((x) => (x.id === p.id ? p : x)) : [...prev, p] });
+    try {
+      await api(`/api/profiles/${p.id}`, { method: 'PUT', body: p });
+    } catch (e) {
+      set({ profiles: prev });
+      get().notify((e as Error).message, 'error');
+      throw e;
+    }
+  },
+
+  run(b, confirmed) {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return get().notify('Not connected to the host', 'error');
+    const runId = uid();
+    navigator.vibrate?.(8);
+    set({ runs: { ...get().runs, [b.id]: { status: 'running', at: Date.now(), runId } } });
+    ws.send(JSON.stringify({ type: 'run', runId, profileId: get().activeId, buttonId: b.id, confirmed }));
+  },
+
+  stop(buttonId) {
+    const r = get().runs[buttonId];
+    if (r?.status === 'running' && ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'stop', runId: r.runId }));
+  },
+
+  notify(text, tone = 'info') {
+    const id = Date.now();
+    set({ toast: { text, tone, id } });
+    setTimeout(() => get().toast?.id === id && set({ toast: null }), tone === 'error' ? 5000 : 2500);
+  },
+
+  setTheme(theme) {
+    set({ theme });
+    try {
+      localStorage.setItem('kdeko-theme', theme);
+    } catch {}
+  },
+
+  watchStats(on) {
+    wantStats = on;
+    if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'stats', on }));
+  },
+
+  connect() {
+    if (ws && ws.readyState <= WebSocket.OPEN) return;
+    set({ conn: retry ? 'offline' : 'connecting' });
+    const sock = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
+    ws = sock;
+    let ping: ReturnType<typeof setInterval>;
+
+    sock.onopen = () => {
+      retry = 0;
+      set({ conn: 'online' });
+      if (wantStats) sock.send(JSON.stringify({ type: 'stats', on: true }));
+      const sendPing = () => sock.readyState === WebSocket.OPEN && sock.send(JSON.stringify({ type: 'ping', t: performance.now() }));
+      sendPing();
+      ping = setInterval(sendPing, 10_000);
+      get().loadProfiles().catch(() => {});
+    };
+    sock.onmessage = (ev) => {
+      const msg = JSON.parse(ev.data) as ServerMessage;
+      switch (msg.type) {
+        case 'result': {
+          const entry: RunState = { status: msg.status, message: msg.message, at: Date.now(), runId: msg.runId, progress: msg.progress };
+          set({ runs: { ...get().runs, [msg.buttonId]: entry } });
+          if (msg.status === 'error') get().notify(msg.message || 'Action failed', 'error');
+          else if (msg.status === 'ok' && msg.message) get().notify(msg.message, 'ok');
+          if (msg.status !== 'running') {
+            // Clear the check/cross badge unless a newer run replaced it.
+            setTimeout(() => {
+              if (get().runs[msg.buttonId] !== entry) return;
+              const { [msg.buttonId]: _, ...rest } = get().runs;
+              set({ runs: rest });
+            }, 1400);
+          }
+          break;
+        }
+        case 'stats':
+          set({ stats: msg.stats, history: [...get().history, msg.stats].slice(-90) });
+          break;
+        case 'pong':
+          if (msg.t !== undefined) set({ rtt: Math.round(performance.now() - msg.t) });
+          break;
+        case 'profiles-changed':
+          get().loadProfiles().catch(() => {});
+          break;
+        case 'pairing-changed':
+          set({ pairingVersion: get().pairingVersion + 1 });
+          break;
+      }
+    };
+    sock.onclose = (ev) => {
+      clearInterval(ping);
+      if (ws === sock) ws = null;
+      if (ev.code === 4401) {
+        set({ session: { role: null }, conn: 'offline' });
+        return;
+      }
+      set({ conn: 'offline' });
+      retry++;
+      setTimeout(() => get().connect(), Math.min(10_000, 500 * 2 ** Math.min(retry, 5)));
+    };
+  },
+}));
+
+// Reconnect promptly when a phone wakes up or the tab becomes visible.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && useStore.getState().session?.role) useStore.getState().connect();
+});
+
+window.addEventListener('hashchange', () => {
+  const v = viewFromHash();
+  if (v) useStore.getState().setView(v);
+});

@@ -1,0 +1,72 @@
+# KDEKO
+
+**Your device. Your control.** A local-first control deck: turn any phone or tablet on your Wi-Fi into a customizable button panel for your Mac. No cloud, no account, no app to install.
+
+## Install
+
+Download the DMG from Releases and drag KDEKO into Applications. See **[docs/INSTALL.md](docs/INSTALL.md)** for setup, permissions and troubleshooting, and **[SECURITY.md](SECURITY.md)** for the threat model.
+
+## Run from source
+
+Requires Node 22.5+ (uses the built-in `node:sqlite`) and macOS.
+
+```bash
+npm install
+npm run build   # builds the web app into web/dist
+npm start       # starts the server on port 8080 (or the next free port)
+```
+
+Open `http://localhost:8080` on the Mac, go to **Devices**, and scan the QR code with your phone, or open the printed LAN URL and enter the 6-digit code.
+
+Development: `npm run dev:server` and `npm run dev:web` (Vite on :5173, proxying to the server).
+
+```bash
+npm test             # security test suite (build the web app first)
+npm run package:mac  # menu bar app + DMG in build/
+```
+
+## macOS permissions
+
+- **Keyboard shortcuts, brightness, lock screen and media keys** need Accessibility access for the app that runs KDEKO (Terminal, iTerm, …): System Settings → Privacy & Security → Accessibility.
+- **Quit / switch app** may prompt for Automation access the first time.
+- **Media keys** use a small Swift helper compiled on first use (needs Xcode Command Line Tools). Without it, KDEKO falls back to controlling Spotify or Music.
+
+## Security model
+
+- Only clients from loopback and private LAN ranges are served. Requests with an unknown `Host` header (DNS rebinding) or a foreign `Origin` are refused.
+- The **host** is a browser on this Mac using `localhost`. Every other device must pair, with a single-use code (expires after 10 minutes) or by host approval. Devices get an HttpOnly, SameSite=Strict session cookie. Only its hash is stored.
+- Buttons run by id. The action always comes from stored configuration, never from the client.
+- **Terminal commands and file paths are host-approved**: paired devices can rearrange or duplicate existing ones but cannot add or change them.
+- Pairing, approval requests and action runs are rate-limited. All input is validated with Zod. Every action is logged locally (Settings → Activity log).
+- Devices can be revoked at any time from **Devices**, which closes their live connection immediately.
+
+## Data
+
+Stored in `~/Library/Application Support/KDEKO/kdeko.db` (override with `KDEKO_DATA`). Profiles can be exported and imported as JSON from Settings.
+
+## Structure
+
+```
+shared/schema.ts      Zod schemas + types shared by server and web
+server/src/index.ts   Fastify server: guards, REST API, WebSocket, stats
+server/src/auth.ts    sessions, pairing codes, approval requests, rate limits
+server/src/actions.ts macOS actions (open, AppleScript, Swift media keys, zsh)
+server/src/db.ts      SQLite storage (devices, profiles, settings, logs)
+web/src/              React + Zustand + Tailwind UI (minimal Notion-style theme)
+macos/                Swift menu bar app, media-key helper, icon renderer, Info.plist
+scripts/              package-macos.sh: app bundle, signing, DMG, notarization
+test/                 security test suite (node:test against a live server)
+.github/workflows/    CI on every push; DMG releases on v* tags
+```
+
+## Macros, Docker and monitoring
+
+- **Macros**: a button can run up to 30 steps in order, with a wait after each step. You choose whether a failed step stops the macro. The tile shows "Step 2 of 5"; tap it again to stop. Stopping also ends any processes a terminal step started.
+- **Stopping**: long terminal commands and Docker operations can be stopped the same way.
+- **Docker**: buttons can start, stop, restart or toggle a container. Container names are validated so they can't be passed as CLI flags. **Monitor** lists all containers; the host can start, stop and restart them there. Needs Docker Desktop (or another `docker` CLI) running.
+- **Monitor**: CPU, memory, download and upload with 3-minute sparklines (hover or touch for a readout), plus uptime, load average, storage and the WebSocket round-trip time. Stats are only collected while a page is watching.
+- Terminal commands and file paths inside macro steps follow the same host-approval rule as single buttons.
+
+## Not built yet (PRD phase 5)
+
+Local HTTPS, Windows/Linux, plugin SDK, OBS and home automation integrations.
