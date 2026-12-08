@@ -81,9 +81,8 @@ test/                 security test suite (node:test against a live server)
 
 ## Capture (PS5 and other HDMI sources)
 
-- **Capture** shows a USB HDMI capture card (the kind CapPS uses; macOS lists it as a camera) in the Mac app, and **Share to devices** streams it live to KDEKO on iPhone and iPad over Wi-Fi with WebRTC. Video goes peer-to-peer from the Mac to each device and never leaves the network; KDEKO's server only relays the connection setup. Expect roughly 0.1–0.2 s of delay: good for watching, but play competitively in CapPS.
+- **Capture** shows a USB HDMI capture card (macOS lists it as a camera) in the Mac app, and **Share to devices** streams it live to KDEKO on iPhone and iPad over Wi-Fi with WebRTC. Video goes peer-to-peer from the Mac to each device and never leaves the network; KDEKO's server only relays the connection setup. Expect roughly 0.1–0.2 s of delay: good for watching, but play competitively on the Mac itself.
 - Choose 720p60, 1080p60 or 1080p30, and optionally the card's HDMI sound. On the device: tap to unmute, full screen.
-- If CapPS is installed, **Add CapPS controls** puts a CapPS page on the deck: open CapPS, Competitive / Balanced / Quality / Extreme, full screen, overlay, controls and screenshot. Each button brings CapPS to the front and sends its shortcut.
 
 ## Not built yet (PRD phase 5)
 

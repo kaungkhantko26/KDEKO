@@ -1,9 +1,7 @@
 import { Expand, Gamepad2, Loader2, Radio, Volume2, VolumeX } from 'lucide-react';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import type { AppInfo, DeckButton, MacroStep, Page } from '../../shared/schema.ts';
-import { api, uid } from './api.ts';
 import { looksLikeCaptureAudio, looksLikeCaptureCard, MODES, sharer, watch, type WatchState } from './capture.ts';
-import { active, canEdit, useStore } from './store.ts';
+import { useStore } from './store.ts';
 import { Button, inputClass, SectionTitle } from './ui.tsx';
 
 /** The Mac shares a capture card; iPhone, iPad and other browsers watch it live. */
@@ -14,11 +12,10 @@ export function Capture() {
       <h1 className="mb-1 text-[28px] font-bold sm:text-[36px]">Capture</h1>
       <p className="mb-8 text-muted">
         {role === 'host'
-          ? 'Show a capture card (like a PS5 through CapPS’s HDMI card) here, and share it live with your iPhone and iPad over Wi-Fi.'
+          ? 'Show a capture card (like a PS5 through an HDMI capture card) here, and share it live with your iPhone and iPad over Wi-Fi.'
           : 'Watch your Mac’s capture card (like a PS5) live over Wi-Fi.'}
       </p>
       {role === 'host' ? <Share /> : <Watch />}
-      <CapPSControls />
     </div>
   );
 }
@@ -184,7 +181,7 @@ function Share() {
       </div>
       <p className="mt-3 text-xs text-faint">
         Video goes straight from this Mac to your devices over Wi-Fi and never leaves your network. Expect a short delay (about 0.1–0.2 s): great for watching, but play
-        competitively in CapPS on the Mac. Keep this window open while sharing.
+        competitively on the Mac itself. Keep this window open while sharing.
       </p>
     </>
   );
@@ -240,74 +237,5 @@ function Watch() {
         )}
       </div>
     </div>
-  );
-}
-
-// ---------------------------------------------------------------- CapPS deck buttons
-
-const capps = (label: string, icon: string, color: DeckButton['color'], combo: string): DeckButton => {
-  // Bring CapPS to the front first, since its shortcuts only work there.
-  const steps: MacroStep[] = [
-    { action: { type: 'app.focus', app: 'CapPS' }, delayMs: 250 },
-    { action: { type: 'keys', combo }, delayMs: 0 },
-  ];
-  return { id: uid(), label, icon, color, size: 1, confirm: false, action: { type: 'macro', stopOnError: true, steps } };
-};
-
-function CapPSControls() {
-  const s = useStore();
-  const [installed, setInstalled] = useState<boolean | null>(null);
-  useEffect(() => {
-    api<AppInfo[]>('/api/apps')
-      .then((list) => setInstalled(list.some((a) => a.name === 'CapPS')))
-      .catch(() => setInstalled(false));
-  }, []);
-  if (!installed) return null;
-
-  const profile = active(s);
-  const existing = profile?.pages.find((p) => p.name === 'CapPS');
-
-  async function add() {
-    if (!profile) return;
-    if (existing) {
-      s.setView('deck');
-      s.setPage(existing.id);
-      return;
-    }
-    const page: Page = {
-      id: uid(),
-      name: 'CapPS',
-      buttons: [
-        { id: uid(), label: 'Open CapPS', icon: 'app:CapPS', color: 'green', size: 1, confirm: false, action: { type: 'app.open', app: 'CapPS' } },
-        capps('Competitive', 'Zap', 'green', 'cmd+1'),
-        capps('Balanced', 'Scale', 'blue', 'cmd+2'),
-        capps('Quality', 'Sparkles', 'purple', 'cmd+3'),
-        capps('Extreme', 'Flame', 'red', 'cmd+4'),
-        capps('Full screen', 'Maximize', 'default', 'ctrl+cmd+f'),
-        capps('Overlay', 'Gauge', 'gray', 'cmd+i'),
-        capps('Controls', 'PanelsTopLeft', 'gray', 'cmd+\\'),
-        capps('Screenshot', 'Camera', 'yellow', 'shift+cmd+s'),
-      ],
-    };
-    await s.updateProfile({ ...profile, pages: [...profile.pages, page] }).catch(() => {});
-    s.notify('CapPS controls added to your deck', 'ok');
-    s.setView('deck');
-    s.setPage(page.id);
-  }
-
-  return (
-    <>
-      <SectionTitle>CapPS</SectionTitle>
-      <div className="flex flex-col gap-3 py-2 sm:flex-row sm:items-center">
-        <p className="flex-1 text-sm text-muted">
-          Control CapPS from your deck: open it, switch between Competitive, Balanced, Quality and Extreme, go full screen, show the overlay or take a screenshot.
-        </p>
-        {canEdit(s) ? (
-          <Button onClick={add}>{existing ? 'Show CapPS controls' : 'Add CapPS controls'}</Button>
-        ) : (
-          <span className="text-xs text-faint">{existing ? 'On your deck' : 'Add them from your Mac'}</span>
-        )}
-      </div>
-    </>
   );
 }
