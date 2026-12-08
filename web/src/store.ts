@@ -57,6 +57,9 @@ const viewFromHash = (): View | null => {
   return h === 'monitor' || h === 'devices' || h === 'settings' || h === 'deck' ? h : null;
 };
 
+/** The host can always edit; devices only when the host allows it in Settings. */
+export const canEdit = (s: Pick<State, 'session'>) => s.session?.role === 'host' || (s.session?.role === 'device' && s.session.canEdit);
+
 export const active = (s: Pick<State, 'profiles' | 'activeId'>) => s.profiles.find((p) => p.id === s.activeId) ?? s.profiles[0];
 
 export const useStore = create<State>((set, get) => ({
@@ -196,6 +199,11 @@ export const useStore = create<State>((set, get) => ({
           break;
         case 'profiles-changed':
           get().loadProfiles().catch(() => {});
+          break;
+        case 'session-changed':
+          api<Session>('/api/session')
+            .then((session) => set({ session, editing: get().editing && canEdit({ session }) }))
+            .catch(() => {});
           break;
         case 'pairing-changed':
           set({ pairingVersion: get().pairingVersion + 1 });

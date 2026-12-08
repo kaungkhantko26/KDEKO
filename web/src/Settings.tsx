@@ -2,7 +2,7 @@ import { Copy, Download, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { LogEntry, Profile } from '../../shared/schema.ts';
 import { api, download, uid } from './api.ts';
-import { useStore, type Theme } from './store.ts';
+import { canEdit, useStore, type Theme } from './store.ts';
 import { Button, inputClass, SectionTitle } from './ui.tsx';
 
 function Row({ title, desc, children }: { title: string; desc?: string; children: React.ReactNode }) {
@@ -28,6 +28,8 @@ const cloneProfile = (p: Profile, name: string): Profile => ({
 export function Settings() {
   const s = useStore();
   const isHost = s.session?.role === 'host';
+  const editable = canEdit(s);
+  const [deviceEditing, setDeviceEditing] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const [port, setPort] = useState('');
   const [activePort, setActivePort] = useState(0);
@@ -36,10 +38,11 @@ export function Settings() {
 
   useEffect(() => {
     if (!isHost) return;
-    api<{ port: number; activePort: number; dataDir: string }>('/api/host/settings').then((r) => {
+    api<{ port: number; activePort: number; dataDir: string; deviceEditing: boolean }>('/api/host/settings').then((r) => {
       setPort(String(r.port));
       setActivePort(r.activePort);
       setDataDir(r.dataDir);
+      setDeviceEditing(r.deviceEditing);
     });
     api<LogEntry[]>('/api/host/logs').then(setLogs);
   }, [isHost]);
@@ -62,7 +65,7 @@ export function Settings() {
 
       <SectionTitle
         right={
-          <Button variant="ghost" size="sm" onClick={() => s.updateProfile({ id: uid(), name: 'Untitled', columns: 4, pages: [{ id: uid(), name: 'Main', buttons: [] }] }).then(() => s.notify('Profile created', 'ok')).catch(() => {})}>
+          editable && <Button variant="ghost" size="sm" onClick={() => s.updateProfile({ id: uid(), name: 'Untitled', columns: 4, pages: [{ id: uid(), name: 'Main', buttons: [] }] }).then(() => s.notify('Profile created', 'ok')).catch(() => {})}>
             + New profile
           </Button>
         }
@@ -76,13 +79,13 @@ export function Settings() {
             {p.id === s.activeId && <span className="ml-2 rounded px-1.5 py-0.5 text-[11px]" style={{ background: 'var(--c-blue-bg)', color: 'var(--c-blue-fg)' }}>Active</span>}
           </button>
           <span className="text-xs text-faint">{p.pages.reduce((n, pg) => n + pg.buttons.length, 0)} buttons</span>
-          <Button variant="ghost" size="sm" aria-label={`Duplicate ${p.name}`} title="Duplicate" onClick={() => s.updateProfile(cloneProfile(p, `${p.name} copy`)).catch(() => {})}>
+          {editable && <Button variant="ghost" size="sm" aria-label={`Duplicate ${p.name}`} title="Duplicate" onClick={() => s.updateProfile(cloneProfile(p, `${p.name} copy`)).catch(() => {})}>
             <Copy size={14} />
-          </Button>
+          </Button>}
           <Button variant="ghost" size="sm" aria-label={`Export ${p.name}`} title="Export" onClick={() => download(`kdeko-${p.name.toLowerCase().replace(/\W+/g, '-')}.json`, p)}>
             <Download size={14} />
           </Button>
-          <Button
+          {editable && <Button
             variant="ghost"
             size="sm"
             aria-label={`Delete ${p.name}`}
@@ -96,16 +99,18 @@ export function Settings() {
             }}
           >
             <Trash2 size={14} />
-          </Button>
+          </Button>}
         </div>
       ))}
       <div className="flex gap-2 pt-3">
         <Button size="sm" onClick={() => download('kdeko-profiles.json', s.profiles)}>
           Export all
         </Button>
-        <Button size="sm" onClick={() => fileRef.current?.click()}>
-          Import…
-        </Button>
+        {editable && (
+          <Button size="sm" onClick={() => fileRef.current?.click()}>
+            Import…
+          </Button>
+        )}
         <input
           ref={fileRef}
           type="file"
@@ -130,6 +135,30 @@ export function Settings() {
 
       {isHost && (
         <>
+          <SectionTitle>Security</SectionTitle>
+          <Row
+            title="Let paired devices edit the deck"
+            desc="Off: devices can only press buttons. On: they can add and change buttons, and since buttons can open apps and type keystrokes, that's close to full control of this Mac. Terminal commands and file paths still need this Mac either way."
+          >
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="h-4 w-4 accent-[var(--accent)]"
+                checked={deviceEditing}
+                onChange={(e) => {
+                  const on = e.target.checked;
+                  api('/api/host/settings', { method: 'PUT', body: { deviceEditing: on } })
+                    .then(() => {
+                      setDeviceEditing(on);
+                      s.notify(on ? 'Paired devices can now edit the deck' : 'Paired devices can no longer edit the deck', 'ok');
+                    })
+                    .catch((err) => s.notify(err.message, 'error'));
+                }}
+              />
+              {deviceEditing ? 'On' : 'Off'}
+            </label>
+          </Row>
+
           <SectionTitle>Server</SectionTitle>
           <Row title="Port" desc={`Running on ${activePort}. Changes apply after restarting KDEKO. If the port is taken, the next free one is used.`}>
             <form

@@ -193,12 +193,24 @@ app.delete('/api/host/devices/:id', { preHandler: requireHost }, async (req, rep
 });
 
 app.get('/api/host/logs', { preHandler: requireHost }, async () => recentLogs());
-app.get('/api/host/settings', { preHandler: requireHost }, async () => ({ port: getSetting('port', 8080), activePort: port, dataDir }));
+app.get('/api/host/settings', { preHandler: requireHost }, async () => ({
+  port: getSetting('port', 8080),
+  activePort: port,
+  dataDir,
+  deviceEditing: getSetting('deviceEditing', false),
+}));
 app.put('/api/host/settings', { preHandler: requireHost }, async (req, reply) => {
-  const body = parse(z.object({ port: z.number().int().min(1024).max(65535) }), req.body, reply);
+  const body = parse(z.object({ port: z.number().int().min(1024).max(65535).optional(), deviceEditing: z.boolean().optional() }), req.body, reply);
   if (!body) return;
-  setSetting('port', body.port);
-  log('info', 'settings', `Port set to ${body.port} (applies after restart)`);
+  if (body.port !== undefined) {
+    setSetting('port', body.port);
+    log('info', 'settings', `Port set to ${body.port} (applies after restart)`);
+  }
+  if (body.deviceEditing !== undefined) {
+    setSetting('deviceEditing', body.deviceEditing);
+    log('info', 'settings', `Deck editing from devices turned ${body.deviceEditing ? 'on' : 'off'}`);
+    broadcast({ type: 'session-changed' }, (c) => c.session.role === 'device');
+  }
   return { ok: true };
 });
 
@@ -226,11 +238,24 @@ function profilesChanged(by: string) {
   broadcast({ type: 'profiles-changed' });
   log('info', 'profiles', `Profiles changed by ${by}`);
 }
-const who = (s: Session) => (s.role === 'device' ? s.device.name : 'host');
+/** For logs. Device names are chosen by the device, so the id is included to stop impersonation. */
+const who = (s: Session) => (s.role === 'device' ? `"${s.device.name}" (${s.device.id.slice(0, 8)})` : 'host');
+/** Stable identity for ownership and rate limits; never derived from a user-chosen name. */
+const actor = (s: Session) => (s.role === 'device' ? `device:${s.device.id}` : 'host');
+
+/**
+ * Editing the deck is host-only unless turned on in Settings: a device that can edit buttons can
+ * chain "open Terminal" with keystrokes, which amounts to running commands.
+ */
+const requireEditor = async (req: FastifyRequest, reply: FastifyReply) => {
+  if (req.session.role === 'device' && !getSetting('deviceEditing', false)) {
+    return reply.code(403).send({ error: 'Editing from devices is turned off. Turn it on in Settings on your Mac.' });
+  }
+};
 
 app.get('/api/profiles', { preHandler: requireAuth }, async () => ({ profiles: profiles.list(), active: getSetting('activeProfile', '') }));
 
-app.put('/api/profiles/:id', { preHandler: requireAuth }, async (req, reply) => {
+app.put('/api/profiles/:id', { preHandler: [requireAuth, requireEditor] }, async (req, reply) => {
   const p = parse(ProfileSchema, req.body, reply);
   if (!p) return;
   if (p.id !== (req.params as { id: string }).id) return reply.code(400).send({ error: 'id mismatch' });
@@ -240,7 +265,7 @@ app.put('/api/profiles/:id', { preHandler: requireAuth }, async (req, reply) => 
   return p;
 });
 
-app.post('/api/profiles/import', { preHandler: requireAuth }, async (req, reply) => {
+app.post('/api/profiles/import', { preHandler: [requireAuth, requireEditor] }, async (req, reply) => {
   const list = parse(z.array(ProfileSchema).min(1).max(50), req.body, reply);
   if (!list) return;
   if (!checkDeviceEdit(req, reply, list)) return;
@@ -250,7 +275,7 @@ app.post('/api/profiles/import', { preHandler: requireAuth }, async (req, reply)
   return { imported: list.length };
 });
 
-app.delete('/api/profiles/:id', { preHandler: requireAuth }, async (req, reply) => {
+app.delete('/api/profiles/:id', { preHandler: [requireAuth, requireEditor] }, async (req, reply) => {
   const { id } = req.params as { id: string };
   if (profiles.list().length <= 1) return reply.code(400).send({ error: 'Keep at least one profile' });
   if (!profiles.remove(id)) return reply.code(404).send({ error: 'Unknown profile' });
@@ -393,7 +418,7 @@ app.get('/ws', { websocket: true }, (ws, req) => {
     if (msg.type === 'stop') {
       const r = runs.get(msg.runId);
       // The owner (same device, even after reconnecting) or the host may stop a run.
-      if (r && (session.role === 'host' || r.owner === who(session))) r.controller.abort();
+      if (r && (session.role === 'host' || r.owner === actor(session))) r.controller.abort();
       return;
     }
 
@@ -402,14 +427,14 @@ app.get('/ws', { websocket: true }, (ws, req) => {
       send(client, { type: 'result', runId: msg.runId, buttonId: msg.buttonId, status, message, progress });
     // Revoked devices must not keep executing on an open socket.
     if (session.role === 'device' && !devices.list().some((d) => d.id === session.device.id)) return ws.close(4401, 'Access revoked');
-    if (!rateLimit(`run:${who(session)}`, 15, 1000)) return reply('error', 'Slow down');
+    if (!rateLimit(`run:${actor(session)}`, 15, 1000)) return reply('error', 'Slow down');
     const button = profiles.get(msg.profileId)?.pages.flatMap((p) => p.buttons).find((b) => b.id === msg.buttonId);
     if (!button) return reply('error', 'Button no longer exists');
     if (button.confirm && !msg.confirmed) return reply('error', 'Confirmation required');
 
     if (runs.has(msg.runId)) return;
     const controller = new AbortController();
-    runs.set(msg.runId, { controller, owner: who(session) });
+    runs.set(msg.runId, { controller, owner: actor(session) });
     reply('running', undefined, button.action.type === 'macro' ? { step: 0, total: button.action.steps.length } : undefined);
     const started = Date.now();
     try {

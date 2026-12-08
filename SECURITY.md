@@ -11,10 +11,12 @@ KDEKO can run commands on your Mac, so it treats every network request as untrus
 | Guessing the pairing code | 5 attempts per minute per address, constant-time comparison, single use | `pairing codes cannot be brute-forced` |
 | A malicious website in your browser (CSRF) | Same-origin check on every request and socket; state changes need an `X-KDEKO` header, which forces a CORS preflight that is never answered; SameSite=Strict cookie | `cross-origin…`, `state-changing requests…` |
 | DNS rebinding | `Host` must be localhost, this Mac's name, or one of its IP addresses | `unknown Host headers…` |
-| A paired device running arbitrary code | Buttons run by id; the action always comes from stored config. Terminal commands and file paths, including inside macros and imports, can only be added or changed on the Mac itself | `devices cannot add commands…`, `buttons marked…` |
+| A paired device running arbitrary code | Buttons run by id; the action always comes from stored config. **Editing the deck is Mac-only by default**: a device that could edit buttons could chain "open Terminal" with keystrokes. With editing allowed (Settings → Security), terminal commands and file paths, including inside macros and imports, still can only be added or changed on the Mac | `devices can only press buttons…`, `devices cannot add commands…`, `buttons marked…` |
+| A device impersonating the host or another device | Runs, stop rights and rate limits are tied to the device id, never its self-chosen name; logs show name and id | `a device named "host"…` |
 | Argument injection | Zod validates every input; container names can't start with `-`; URLs are http(s) only; Docker gets `--` before names | `input validation…` |
 | Stolen or lost phone | Revoke it under Devices: the session and any open socket end immediately. Tokens are stored only as SHA-256 hashes | `revoking a device…` |
-| XSS | React escaping, strict Content-Security-Policy, no inline scripts, `frame-ancestors 'none'` | `security headers are sent` |
+| XSS or UI breakage from stored data | React escaping, strict Content-Security-Policy, no inline scripts, `frame-ancestors 'none'`; icon names only resolve to real icons, so a hostile name can't crash the deck | `security headers are sent` |
+| Vulnerable dependencies | `npm audit --audit-level=high` blocks CI and releases; Dependabot opens weekly update PRs; GitHub Actions are pinned to commit SHAs | CI |
 | Path traversal | Static files are served only from the web build folder | `static files cannot escape…` |
 | Destructive buttons pressed by accident | "Ask before running" is enforced by the server, not just the UI | `buttons marked…` |
 
@@ -26,6 +28,7 @@ Run the tests with `npm test`. CI and the release workflow run them on every cha
 
 - **No HTTPS on the LAN.** Traffic between phone and Mac is unencrypted HTTP on your local network. Someone who can sniff your Wi-Fi could read button presses or steal a session cookie. Use a trusted network. Local HTTPS is planned.
 - Paired devices can run every button you configured, including approved terminal commands. Pair only devices you trust, and use "Ask before running" for anything destructive.
+- If you allow devices to edit the deck, treat every paired device as having full control of your Mac: keyboard-shortcut and app buttons can be combined to type and run commands.
 - Actions run as your macOS user, with whatever Accessibility and Automation permissions you have granted to KDEKO.
 
 ## Reporting a vulnerability

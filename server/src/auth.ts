@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { PairRequestInfo, Session } from '../../shared/schema.ts';
-import { devices, log } from './db.ts';
+import { devices, getSetting, log } from './db.ts';
 import { hostnameOf, isLoopback, LOOPBACK_HOSTNAMES, normalizeIp } from './net.ts';
 
 export const COOKIE = 'kdeko_session';
@@ -31,7 +31,7 @@ export function resolveSession(req: FastifyRequest): Session {
   const token = readCookie(req, COOKIE);
   if (token && /^[A-Za-z0-9_-]{20,100}$/.test(token)) {
     const d = devices.byTokenHash(sha256(token));
-    if (d) return { role: 'device', hostname, device: { id: d.id, name: d.name } };
+    if (d) return { role: 'device', hostname, device: { id: d.id, name: d.name }, canEdit: getSetting('deviceEditing', false) };
   }
   return { role: null };
 }
