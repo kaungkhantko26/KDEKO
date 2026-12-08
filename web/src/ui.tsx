@@ -3,7 +3,8 @@ import { useEffect, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import type { ColorName } from '../../shared/schema.ts';
 
 export function Icon({ name, ...props }: { name: string } & LucideProps) {
-  const C = icons[name as keyof typeof icons] ?? icons.Square;
+  // Own-property check: names like "constructor" would otherwise resolve to Object.prototype members and crash rendering.
+  const C = Object.hasOwn(icons, name) ? icons[name as keyof typeof icons] : icons.Square;
   return <C strokeWidth={1.75} {...props} />;
 }
 

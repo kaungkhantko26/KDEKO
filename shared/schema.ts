@@ -137,14 +137,15 @@ export type ServerMessage =
   | { type: 'stats'; stats: Stats }
   | { type: 'profiles-changed' }
   | { type: 'pairing-changed' }
-  | { type: 'pong'; t?: number };
+  | { type: 'pong'; t?: number }
+  | { type: 'session-changed' };
 
 export type Role = 'host' | 'device';
 
 export type Session =
   | { role: null }
   | { role: 'host'; hostname: string }
-  | { role: 'device'; hostname: string; device: { id: string; name: string } };
+  | { role: 'device'; hostname: string; device: { id: string; name: string }; canEdit: boolean };
 
 export type DeviceInfo = { id: string; name: string; createdAt: number; lastSeen: number | null; online: boolean };
 export type PairRequestInfo = { id: string; name: string; ip: string; createdAt: number };

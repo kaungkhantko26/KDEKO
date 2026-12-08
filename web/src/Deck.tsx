@@ -6,7 +6,7 @@ import { useState } from 'react';
 import type { DeckButton, Page, Profile } from '../../shared/schema.ts';
 import { uid } from './api.ts';
 import { ButtonEditor, typeLabel } from './ButtonEditor.tsx';
-import { active, useStore } from './store.ts';
+import { active, canEdit, useStore } from './store.ts';
 import { Button, colorVars, Field, Icon, inputClass, Modal } from './ui.tsx';
 
 function Tile({ b, editing, onEdit }: { b: DeckButton; editing: boolean; onEdit: () => void }) {
@@ -123,6 +123,7 @@ const newButton = (): DeckButton => ({ id: uid(), label: '', icon: 'Square', col
 export function Deck() {
   const s = useStore();
   const profile = active(s);
+  const editable = canEdit(s);
   const [editingButton, setEditingButton] = useState<{ b: DeckButton; isNew: boolean } | null>(null);
   const [editingPage, setEditingPage] = useState<Page | null>(null);
   const sensors = useSensors(
@@ -160,9 +161,11 @@ export function Deck() {
         ) : (
           <h1 className="min-w-0 flex-1 truncate text-[28px] leading-tight font-bold sm:text-[36px]">{profile.name}</h1>
         )}
-        <Button variant={s.editing ? 'primary' : 'outline'} size="sm" className="mt-1.5 sm:mt-2.5" onClick={() => s.setEditing(!s.editing)}>
-          {s.editing ? 'Done' : 'Edit'}
-        </Button>
+        {editable && (
+          <Button variant={s.editing ? 'primary' : 'outline'} size="sm" className="mt-1.5 sm:mt-2.5" onClick={() => s.setEditing(!s.editing)}>
+            {s.editing ? 'Done' : 'Edit'}
+          </Button>
+        )}
       </div>
 
       {/* Page tabs */}
@@ -234,9 +237,13 @@ export function Deck() {
       {!s.editing && page.buttons.length === 0 && (
         <div className="py-16 text-center text-muted">
           This page is empty.{' '}
-          <button type="button" className="underline underline-offset-2 hover:text-fg" onClick={() => s.setEditing(true)}>
-            Add buttons
-          </button>
+          {editable ? (
+            <button type="button" className="underline underline-offset-2 hover:text-fg" onClick={() => s.setEditing(true)}>
+              Add buttons
+            </button>
+          ) : (
+            'Add buttons on your Mac.'
+          )}
         </div>
       )}
 

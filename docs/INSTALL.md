@@ -22,6 +22,8 @@ If macOS says the app "cannot be opened because the developer cannot be verified
    Or open the address shown (e.g. `http://192.168.1.10:8080`) and type the 6-digit code.
 4. Optional: on iPhone, tap Share → **Add to Home Screen** for a full-screen deck.
 
+Phones can press buttons but can't edit the deck until you turn on **Settings → Security → Let paired devices edit the deck** on the Mac. Only do that for devices you fully trust.
+
 Lost the code? Choose **New code**. Codes work once and expire after 10 minutes. You can also tap **Ask the host to approve** on the phone and approve it on the Mac.
 
 ## 3. Grant macOS permissions
