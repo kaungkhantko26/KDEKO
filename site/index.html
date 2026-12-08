@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Download KDEKO</title>
+<meta name="description" content="Turn your iPhone or iPad into a control panel for your Mac. Free, private, no account." />
+<meta property="og:title" content="Download KDEKO for Mac" />
+<meta property="og:description" content="Turn your iPhone or iPad into a control panel for your Mac. Free, private, no account." />
+<meta property="og:image" content="https://kaungkhantko26.github.io/KDEKO/icon.png" />
+<link rel="icon" href="icon.png" />
+<link rel="apple-touch-icon" href="apple-touch-icon.png" />
+<style>
+  :root {
+    --bg: #ffffff; --card: #ffffff; --fg: #37352f; --muted: #787774; --faint: #a5a29c;
+    --line: rgba(55, 53, 47, 0.09); --line-strong: rgba(55, 53, 47, 0.16); --hover: rgba(55, 53, 47, 0.06);
+    --accent: #2383e2; --accent-hover: #0077d4; --soft: #f7f7f5;
+    --blue-bg: #e7f3f8; --blue-fg: #337ea9; --yellow-bg: #fbf3db; --yellow-fg: #a87a1e;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #191919; --card: #202020; --fg: rgba(255, 255, 255, 0.81); --muted: rgba(255, 255, 255, 0.46); --faint: rgba(255, 255, 255, 0.28);
+      --line: rgba(255, 255, 255, 0.094); --line-strong: rgba(255, 255, 255, 0.14); --hover: rgba(255, 255, 255, 0.055); --soft: #202020;
+      --blue-bg: #143a4e; --blue-fg: #379ad3; --yellow-bg: #564328; --yellow-fg: #ca9849;
+      color-scheme: dark;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg); line-height: 1.55; -webkit-font-smoothing: antialiased;
+    font: 16px/1.55 ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  }
+  main { max-width: 640px; margin: 0 auto; padding: 56px 20px 72px; }
+  .hero { text-align: center; }
+  .app-icon { width: 96px; height: 96px; border-radius: 22%; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12); }
+  h1 { font-size: 34px; line-height: 1.15; margin: 20px 0 8px; letter-spacing: -0.01em; }
+  .lead { color: var(--muted); font-size: 18px; margin: 0 auto; max-width: 30em; }
+  .download { margin: 32px 0 8px; }
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 52px; padding: 0 28px;
+    border-radius: 12px; background: var(--accent); color: #fff; font-size: 18px; font-weight: 600; text-decoration: none;
+    border: 0; cursor: pointer; transition: background 0.15s;
+  }
+  .btn:hover { background: var(--accent-hover); }
+  .btn:focus-visible, a:focus-visible, button:focus-visible { outline: 3px solid rgba(35, 131, 226, 0.5); outline-offset: 2px; }
+  .btn svg { width: 20px; height: 20px; }
+  .meta { color: var(--faint); font-size: 14px; margin-top: 10px; }
+  .meta a, .other a { color: var(--muted); }
+  .other { font-size: 14px; color: var(--muted); margin-top: 6px; }
+  .note { display: flex; gap: 12px; align-items: flex-start; text-align: left; padding: 14px 16px; border-radius: 10px; margin: 28px 0 0; font-size: 15px; }
+  .note.blue { background: var(--blue-bg); }
+  .note.yellow { background: var(--yellow-bg); }
+  .note b { display: block; }
+  h2 { font-size: 20px; margin: 48px 0 6px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+  ol.steps { list-style: none; padding: 0; margin: 0; counter-reset: s; }
+  ol.steps > li { counter-increment: s; display: grid; grid-template-columns: 32px 1fr; gap: 14px; padding: 18px 0; border-bottom: 1px solid var(--line); }
+  ol.steps > li::before {
+    content: counter(s); width: 32px; height: 32px; border-radius: 50%; background: var(--hover); color: var(--fg);
+    display: grid; place-items: center; font-weight: 600; font-size: 15px;
+  }
+  .steps h3 { margin: 3px 0 4px; font-size: 17px; }
+  .steps p { margin: 0 0 6px; color: var(--muted); }
+  .steps ul { margin: 6px 0 0; padding-left: 20px; color: var(--muted); }
+  .steps li li { margin: 3px 0; }
+  .ui { font-weight: 600; color: var(--fg); }
+  .kbd { font: 600 13px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 1px 6px; border: 1px solid var(--line-strong); border-radius: 5px; color: var(--fg); }
+  details { border-bottom: 1px solid var(--line); padding: 14px 0; }
+  summary { cursor: pointer; font-weight: 600; }
+  details p { color: var(--muted); margin: 8px 0 0; }
+  footer { margin-top: 48px; color: var(--faint); font-size: 14px; text-align: center; }
+  footer a { color: var(--faint); }
+  .phone-only { display: none; }
+  body.on-phone .phone-only { display: block; }
+  body.on-phone .mac-only { display: none; }
+  @media (max-width: 480px) { h1 { font-size: 28px; } main { padding-top: 40px; } .btn { width: 100%; } }
+</style>
+</head>
+<body>
+<main>
+  <section class="hero">
+    <img class="app-icon" src="icon.png" alt="" width="96" height="96" />
+    <h1>KDEKO</h1>
+    <p class="lead">Turn your iPhone or iPad into a control panel for your Mac. Open apps, control music and volume, and more, all from your phone.</p>
+
+    <div class="download mac-only">
+      <a class="btn" id="download" href="https://github.com/kaungkhantko26/KDEKO/releases/latest">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12" /><path d="m7 10 5 5 5-5" /><path d="M5 21h14" /></svg>
+        <span id="download-label">Download for Mac</span>
+      </a>
+      <div class="meta" id="meta">Free · Works on macOS 13 or newer</div>
+      <div class="other" id="other"></div>
+    </div>
+
+    <div class="note blue phone-only">
+      <span aria-hidden="true">💻</span>
+      <div>
+        <b>Open this page on your Mac</b>
+        KDEKO installs on a Mac. Send yourself this link, then download it there. Your phone connects afterwards; no app store needed.
+        <div style="margin-top: 10px"><button class="btn" id="share" type="button" style="min-height: 44px; font-size: 16px">Send link to my Mac</button></div>
+      </div>
+    </div>
+  </section>
+
+  <h2>How to install</h2>
+  <ol class="steps">
+    <li>
+      <div>
+        <h3>Open the download</h3>
+        <p>When it finishes, open <span class="ui">KDEKO</span> from your <span class="ui">Downloads</span> folder. A window appears.</p>
+      </div>
+    </li>
+    <li>
+      <div>
+        <h3>Drag KDEKO into Applications</h3>
+        <p>In that window, drag the KDEKO icon onto the <span class="ui">Applications</span> folder. Then you can close the window.</p>
+      </div>
+    </li>
+    <li>
+      <div>
+        <h3>Open KDEKO the first time</h3>
+        <p>Open <span class="ui">Applications</span> and double-click KDEKO. Your Mac will say it can't check the app. That's expected for apps from small developers. Click <span class="ui">Done</span>, then:</p>
+        <ul>
+          <li>Open the <span class="ui"> Apple menu</span> → <span class="ui">System Settings</span> → <span class="ui">Privacy &amp; Security</span>.</li>
+          <li>Scroll down to the message about KDEKO and click <span class="ui">Open Anyway</span>.</li>
+          <li>Enter your Mac password, then click <span class="ui">Open Anyway</span> again.</li>
+        </ul>
+        <p style="margin-top: 8px">You only do this once.</p>
+      </div>
+    </li>
+    <li>
+      <div>
+        <h3>Connect your iPhone or iPad</h3>
+        <p>Make sure your phone is on the <span class="ui">same Wi-Fi</span> as your Mac. In KDEKO, click <span class="ui">Connect a Device</span>, then point your phone's camera at the code on the screen and tap the link.</p>
+        <p>Tip: on your phone, tap <span class="ui">Share</span> → <span class="ui">Add to Home Screen</span> so KDEKO opens like an app.</p>
+      </div>
+    </li>
+  </ol>
+
+  <div class="note yellow">
+    <span aria-hidden="true">🔒</span>
+    <div>
+      <b>Private by design</b>
+      KDEKO runs only on your Mac and your home Wi-Fi. No account, no cloud, nothing to pay. Only phones you approve can control your Mac.
+    </div>
+  </div>
+
+  <h2>Questions</h2>
+  <details>
+    <summary>Which download do I need?</summary>
+    <p>The button picks the right one for your Mac. To check yourself: click the  Apple menu → <span class="ui">About This Mac</span>. If it says <span class="ui">Chip: Apple M1</span> (or M2, M3, M4…), you have Apple silicon. If it says <span class="ui">Processor: Intel</span>, you need the Intel version.</p>
+  </details>
+  <details>
+    <summary>My phone can't connect</summary>
+    <p>Check that the phone and Mac are on the same Wi-Fi network (not a guest network), and that KDEKO is open on the Mac. If macOS asks whether KDEKO can find devices on your network, click <span class="ui">Allow</span>.</p>
+  </details>
+  <details>
+    <summary>How do I update?</summary>
+    <p>KDEKO checks for updates by itself and asks before installing. You can also choose <span class="ui">KDEKO → Check for Updates</span> in the menu bar at the top of the screen.</p>
+  </details>
+  <details>
+    <summary>How do I remove it?</summary>
+    <p>Quit KDEKO (<span class="kbd">⌘Q</span>), then drag it from Applications to the Trash.</p>
+  </details>
+
+  <footer>
+    <span id="version"></span>
+    <a href="https://github.com/kaungkhantko26/KDEKO">Source code</a> · Made by Kaung Khant Ko
+  </footer>
+</main>
+
+<script>
+  (function () {
+    var ua = navigator.userAgent;
+    var phone = /iPhone|iPad|iPod|Android/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+    if (phone) document.body.classList.add('on-phone');
+
+    // Apple silicon vs Intel: the graphics chip name gives it away. Default to Apple silicon (every Mac since 2020).
+    function appleSilicon() {
+      try {
+        var gl = document.createElement('canvas').getContext('webgl');
+        var ext = gl && gl.getExtension('WEBGL_debug_renderer_info');
+        var r = gl ? String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER)) : '';
+        if (/Intel|AMD|Radeon|NVIDIA/i.test(r)) return false;
+      } catch (e) {}
+      return true;
+    }
+    var arch = appleSilicon() ? 'arm64' : 'x86_64';
+    var names = { arm64: 'Apple silicon (M1 or newer)', x86_64: 'Intel' };
+
+    var btn = document.getElementById('download');
+    var label = document.getElementById('download-label');
+    var meta = document.getElementById('meta');
+    var other = document.getElementById('other');
+
+    // Always point at the newest release; if GitHub can't be reached, the button opens the release page instead.
+    fetch('https://api.github.com/repos/kaungkhantko26/KDEKO/releases/latest', { headers: { Accept: 'application/vnd.github+json' } })
+      .then(function (r) { return r.ok ? r.json() : Promise.reject(); })
+      .then(function (rel) {
+        function find(a) { return (rel.assets || []).filter(function (x) { return x.name.slice(-(a.length + 5)) === '-' + a + '.dmg'; })[0]; }
+        var mine = find(arch), alt = find(arch === 'arm64' ? 'x86_64' : 'arm64');
+        var version = String(rel.tag_name || '').replace(/^v/i, '');
+        document.getElementById('version').textContent = 'Version ' + version + ' · ';
+        if (!mine) return;
+        btn.href = mine.browser_download_url;
+        label.textContent = 'Download for Mac';
+        meta.textContent = 'Free · Version ' + version + ' · ' + Math.round(mine.size / 1e6) + ' MB · for ' + names[arch] + ' Macs';
+        if (alt) {
+          other.innerHTML = '';
+          var a = document.createElement('a');
+          a.href = alt.browser_download_url;
+          a.textContent = 'Have ' + (arch === 'arm64' ? 'an Intel' : 'an Apple silicon') + ' Mac? Download that version';
+          other.appendChild(a);
+        }
+      })
+      .catch(function () {});
+
+    var share = document.getElementById('share');
+    if (share) share.addEventListener('click', function () {
+      var data = { title: 'Download KDEKO', url: location.href };
+      if (navigator.share) navigator.share(data).catch(function () {});
+      else if (navigator.clipboard) navigator.clipboard.writeText(location.href).then(function () { share.textContent = 'Link copied'; });
+    });
+  })();
+</script>
+</body>
+</html>
