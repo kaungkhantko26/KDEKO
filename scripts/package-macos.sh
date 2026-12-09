@@ -147,7 +147,22 @@ sync
 # Let Finder finish writing the window layout before ejecting.
 sleep 2
 eject "$VOL"
-retry hdiutil convert "$RW" -format UDZO -imagekey zlib-level=9 -ov -o "$DMG"
+# The mount point can vanish while the disk device is still attached, which makes convert fail with
+# "Resource temporarily unavailable". Wait until macOS no longer lists the image, forcing it off if needed.
+attached_device() { hdiutil info | awk -v img="$1" 'index($0, "image-path") && index($0, img) {f=1; next} f && /^\/dev\/disk[0-9]+[ \t]/ {print $1; exit} /^=+$/ {f=0}'; }
+for attempt in 1 2 3 4 5 6; do
+  dev=$(attached_device "$RW")
+  [[ -z $dev ]] && break
+  echo "image still attached as $dev (attempt $attempt); detaching"
+  hdiutil detach "$dev" -force >/dev/null 2>&1 || true
+  sleep $((attempt * 2))
+done
+for attempt in 1 2 3 4 5 6; do
+  if hdiutil convert "$RW" -format UDZO -imagekey zlib-level=9 -ov -o "$DMG" >"$OUT/hdiutil.log" 2>&1; then rm -f "$OUT/hdiutil.log"; break; fi
+  echo "convert attempt $attempt failed: $(tail -1 "$OUT/hdiutil.log")"
+  [[ $attempt == 6 ]] && { cat "$OUT/hdiutil.log" >&2; exit 1; }
+  sleep $((attempt * 4))
+done
 rm -rf "$RW" "$STAGE"
 
 step "Checking DMG"
