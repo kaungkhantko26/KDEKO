@@ -38,7 +38,7 @@ export function keysScript(combo: string): string {
 
 // ---------- media keys (Swift helper) ----------
 const MEDIA_KEY = { playpause: 16, next: 17, previous: 18 } as const;
-async function media(op: keyof typeof MEDIA_KEY): Promise<string> {
+export async function media(op: keyof typeof MEDIA_KEY): Promise<string> {
   const bin = await swiftHelper('mediakey');
   if (bin) {
     await run(bin, [String(MEDIA_KEY[op])]);

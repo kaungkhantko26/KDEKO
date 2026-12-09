@@ -17,6 +17,7 @@ import {
   ProfileSchema,
   type DeviceInfo,
   type PairingInfo,
+  type Player,
   type Profile,
   type ServerMessage,
   type Session,
@@ -24,7 +25,7 @@ import {
 } from '../../shared/schema.ts';
 import { claimRequest, createRequest, currentCode, decideRequest, pairWithCode, pendingRequests, rateLimit, resolveSession, rotateCode } from './auth.ts';
 import { docker, execute, listContainers } from './actions.ts';
-import { appCommand, appIcon, artwork, installedApps, memoryInfo, nowPlaying, openApps, playerControl, playerSet } from './apps.ts';
+import { appCommand, appIcon, artwork, installedApps, memoryInfo, nowPlayingAll, openApps, playerControl, playerSet } from './apps.ts';
 import { cleanItem, findItem, reveal, scan, storageInfo } from './storage.ts';
 import { dataDir, devices, getSetting, log, profiles, recentLogs, setSetting } from './db.ts';
 import pkg from '../../package.json' with { type: 'json' };
@@ -466,13 +467,15 @@ app.post('/api/storage/:id/reveal', { preHandler: requireAuth }, async (req, rep
 
 // ---------- Now Playing (polled only while a card is on screen) ----------
 let npBusy = false;
+/** Source chosen with the switcher (Mac island or web); null shows whatever is playing. */
+let preferredPlayer: Player | null = null;
 async function pollNowPlaying() {
   const watchers = [...clients].filter((c) => c.np);
   if (!watchers.length || npBusy) return;
   npBusy = true;
   try {
-    const np = await nowPlaying();
-    for (const c of [...clients].filter((c) => c.np)) send(c, { type: 'nowplaying', np });
+    const { np, all } = await nowPlayingAll(preferredPlayer);
+    for (const c of [...clients].filter((c) => c.np)) send(c, { type: 'nowplaying', np, all, preferred: preferredPlayer });
   } finally {
     npBusy = false;
   }
@@ -605,6 +608,11 @@ app.get('/ws', { websocket: true }, (ws, req) => {
     if (msg.type === 'nowplaying') {
       client.np = msg.on;
       if (msg.on) pollNowPlaying();
+      return;
+    }
+    if (msg.type === 'player-prefer') {
+      preferredPlayer = msg.app;
+      setTimeout(pollNowPlaying, 50);
       return;
     }
     if (msg.type === 'player-set') {

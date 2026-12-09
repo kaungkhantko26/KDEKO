@@ -23,11 +23,38 @@ export function Music() {
     <div className="mx-auto w-full max-w-[720px] px-4 pt-5 pb-24 sm:px-10 sm:pt-12">
       <h1 className="mb-1 text-[28px] font-bold sm:text-[36px]">Music</h1>
       <p className="mb-8 text-muted">Control Music or Spotify on your Mac from here or any paired device.</p>
+      <Sources />
       {np ? <Player np={np} /> : <Idle />}
       <SectionTitle>Playlists</SectionTitle>
       <div className="pt-2">
         <PlaylistPanel initialApp={np?.app} />
       </div>
+    </div>
+  );
+}
+
+/** Switch between Music, Spotify and YouTube when more than one is open. */
+function Sources() {
+  const all = useStore((s) => s.nowPlayingAll);
+  const np = useStore((s) => s.nowPlaying);
+  const prefer = useStore((s) => s.preferPlayer);
+  if (all.length < 2) return null;
+  return (
+    <div className="mb-4 flex flex-wrap gap-1.5" role="tablist" aria-label="Music source">
+      {all.map((s) => (
+        <button
+          key={s.app}
+          type="button"
+          role="tab"
+          aria-selected={s.app === np?.app}
+          onClick={() => prefer(s.app)}
+          className={`flex h-8 items-center gap-1.5 rounded-full border px-3 text-sm ${s.app === np?.app ? 'border-transparent bg-press font-medium' : 'border-line text-muted hover:bg-hover'}`}
+        >
+          {s.app !== 'YouTube' && <AppIcon app={s.app} size={16} />}
+          {s.app}
+          {s.state === 'playing' && <span className="h-1.5 w-1.5 rounded-full bg-[var(--c-green-fg)]" aria-label="playing" />}
+        </button>
+      ))}
     </div>
   );
 }
@@ -92,10 +119,15 @@ function Player({ np }: { np: NowPlaying }) {
 
       <div className="flex w-full min-w-0 flex-1 flex-col">
         <div className="flex items-center gap-1.5 text-xs text-faint">
-          <AppIcon app={np.app} size={14} /> {np.app} · {playing ? 'Playing' : 'Paused'}
+          {np.app !== 'YouTube' && <AppIcon app={np.app} size={14} />} {np.app === 'YouTube' ? `YouTube · ${np.browser ?? 'Browser'}` : np.app}{np.limited ? '' : ` · ${playing ? 'Playing' : 'Paused'}`}
         </div>
         <div className="mt-1 truncate text-xl font-semibold">{np.title}</div>
         <div className="truncate text-sm text-muted">{[np.artist, np.album].filter(Boolean).join(' · ')}</div>
+        {np.limited && (
+          <p className="mt-2 text-xs text-faint">
+            For play state, seeking and volume, turn on “Allow JavaScript from Apple Events” in {np.browser ?? 'your browser'} (Safari: Develop menu; Chrome: View → Developer).
+          </p>
+        )}
 
         {np.duration > 0 && (
           <div className="mt-5">

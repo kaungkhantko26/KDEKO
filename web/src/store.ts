@@ -21,6 +21,10 @@ type State = {
   /** WebSocket round trip to the host, in ms. */
   rtt: number | null;
   nowPlaying: NowPlaying | null;
+  /** Every source found (Music, Spotify, YouTube), and the one chosen with the switcher. */
+  nowPlayingAll: NowPlaying[];
+  preferredPlayer: Player | null;
+  preferPlayer(app: Player | null): void;
   runs: Record<string, RunState>;
   toast: { text: string; tone: 'ok' | 'error' | 'info'; id: number } | null;
   theme: Theme;
@@ -117,6 +121,8 @@ export const useStore = create<State>((set, get) => ({
   history: [],
   rtt: null,
   nowPlaying: null,
+  nowPlayingAll: [],
+  preferredPlayer: null,
   runs: {},
   toast: null,
   theme: storedTheme,
@@ -217,6 +223,10 @@ export const useStore = create<State>((set, get) => ({
     ws.send(JSON.stringify({ type: 'player', app, op }));
   },
 
+  preferPlayer(app) {
+    if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'player-prefer', app }));
+  },
+
   playerSet(app, settings) {
     if (ws?.readyState !== WebSocket.OPEN) return get().notify('Not connected to the host', 'error');
     // Optimistic, so sliders and toggles don't jump back while waiting for the next poll.
@@ -282,7 +292,7 @@ export const useStore = create<State>((set, get) => ({
           break;
         case 'nowplaying':
           // Re-base the position on our clock so progress animates smoothly despite clock skew.
-          set({ nowPlaying: msg.np ? { ...msg.np, at: Date.now() } : null });
+          set({ nowPlaying: msg.np ? { ...msg.np, at: Date.now() } : null, nowPlayingAll: msg.all ?? (msg.np ? [msg.np] : []), preferredPlayer: msg.preferred ?? null });
           break;
         case 'pong':
           if (msg.t !== undefined) set({ rtt: Math.round(performance.now() - msg.t) });

@@ -5,6 +5,7 @@ import ServiceManagement
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let server = Server()
     private let accessibility = Accessibility()
+    private let island = IslandController()
     private let updater = Updater()
     private lazy var deck = DeckWindowController()
     private var item: NSStatusItem!
@@ -19,10 +20,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         deck.onCheckForUpdates = { [weak self] in self?.updater.check(userInitiated: true) }
         server.onChange = { [weak self] in self?.serverChanged() }
         updater.onChange = { [weak self] in
-            self?.buildMainMenu()
-            self?.shareUpdateStatus()
+            guard let self else { return }
+            self.buildMainMenu()
+            self.shareUpdateStatus()
+            // The island shows a one-time alert for each new version, then a dot until it's installed.
+            let version = self.updater.available?.version
+            if let version, version != self.island.model.update { self.island.model.show(.update(version), for: 8) }
+            self.island.model.update = version
         }
         accessibility.onChange = { [weak self] _ in self?.shareAccessibility() }
+        island.model.onOpenKDEKO = { [weak self] in self?.openDeck() }
+        island.model.onUpdate = { [weak self] in
+            guard let self, let release = self.updater.available, !self.updater.busy else { return }
+            self.updater.offer(release)
+        }
+        island.start()
         server.onAccessibilityRequest = { [weak self] in self?.accessibility.request() }
         server.onUpdateRequest = { [weak self] in
             guard let self, let release = self.updater.available, !self.updater.busy else { return }
@@ -50,6 +62,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func serverChanged() {
         updateIcon()
         deck.serverChanged(port: port, message: statusText)
+        island.model.connect(port: port)
         shareUpdateStatus()
         shareAccessibility()
     }
@@ -189,6 +202,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         menu.addItem(.separator())
+        let islandItem = menuItem("Show Dynamic Island", #selector(toggleIsland))
+        islandItem.state = island.enabled ? .on : .off
+        menu.addItem(islandItem)
         let login = menuItem("Start at Login", #selector(toggleLogin))
         login.state = SMAppService.mainApp.status == .enabled ? .on : .off
         menu.addItem(login)
@@ -203,6 +219,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     // MARK: Actions
+
+    @objc private func toggleIsland() { island.enabled.toggle() }
 
     @objc private func openDeck() { deck.show(page: port == nil ? nil : "deck") }
     @objc private func openDevices() { deck.show(page: "devices") }

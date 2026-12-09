@@ -75,6 +75,13 @@ test/                 security test suite (node:test against a live server)
 
 ## Apps and Now Playing
 
+- **Dynamic Island** (Mac app): a pill at the top centre of the screen that expands on hover.
+  - Shows what's playing in Music, Spotify or YouTube, with controls and a source switcher.
+  - **Deko**, a pixel pet: move the pointer over it or click to pet it; it gets sleepy when ignored.
+  - Lock screen and open KDEKO buttons, an unlock animation, and update alerts.
+  - Turn it off with **Show Dynamic Island** in the menu bar menu.
+- **YouTube**: videos in Safari, Chrome, Edge, Brave or Arc count as a music source. For play state, seeking and volume, turn on **Allow JavaScript from Apple Events** in the browser: Safari's Develop menu, or View → Developer in Chrome-based browsers. Without it, KDEKO shows the title and uses media keys.
+
 - **App picker**: "Open app", "Switch to app" and "Quit app" buttons pick from the apps installed on the Mac, searchable and shown with their real icons. Buttons can use an app's own icon (`app:<Name>`). Icons are rendered once on the Mac by a small Swift helper and cached in the data folder.
 - **Now Playing card**: a wide tile showing what Music or Spotify is playing, with progress and previous / play-pause / next. Music cover art is read locally; Spotify art is online-only, so the card shows the Spotify icon instead. KDEKO only checks players that are running, and only while a card is on screen. The first time, macOS asks to let KDEKO control Music or Spotify.
 - **Music page**: the full controller. It shows what's playing, with a seek bar, play/pause, previous and next, shuffle, repeat, the music app's volume, and the playlist browser.

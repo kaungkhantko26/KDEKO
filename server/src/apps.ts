@@ -1,4 +1,6 @@
 // Installed applications (for the app picker and real app icons) and Now Playing for Music / Spotify.
+import { media } from './actions.ts';
+import { youtubeControl, youtubeNowPlaying, youtubeSet } from './youtube.ts';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -185,7 +187,7 @@ const running = (proc: string) =>
   );
 
 /** One tab-separated line: state, title, artist, album, duration ms, position ms, track id. */
-const SCRIPTS: Record<Player, string> = {
+const SCRIPTS: Record<'Music' | 'Spotify', string> = {
   Music: `tell application "Music"
   if player state is stopped then return ""
   set t to current track
@@ -258,7 +260,7 @@ export function artwork(): { data: Buffer; type: string } | null {
   }
 }
 
-async function readPlayer(app: Player): Promise<NowPlaying | null> {
+async function readPlayer(app: 'Music' | 'Spotify'): Promise<NowPlaying | null> {
   const line = await osa(SCRIPTS[app]);
   if (!line) return null;
   const [state, title, artist, album, dur, pos, id, shuffle, repeat, vol] = line.split('\t');
@@ -280,9 +282,12 @@ async function readPlayer(app: Player): Promise<NowPlaying | null> {
   };
 }
 
-/** What's playing in Music or Spotify, preferring whichever is actually playing. Only asks running players. */
-export async function nowPlaying(): Promise<NowPlaying | null> {
-  const players: Player[] = [];
+/**
+ * What's playing in Music, Spotify or a YouTube tab. Shows the preferred source when it's open,
+ * otherwise whichever is playing. Only asks apps that are running.
+ */
+export async function nowPlayingAll(preferred: Player | null = null): Promise<{ np: NowPlaying | null; all: NowPlaying[] }> {
+  const players: ('Music' | 'Spotify')[] = [];
   for (const app of ['Spotify', 'Music'] as const) if (isInstalled(app) && (await running(app))) players.push(app);
   const found: NowPlaying[] = [];
   for (const app of players) {
@@ -293,14 +298,29 @@ export async function nowPlaying(): Promise<NowPlaying | null> {
       // Not permitted yet, or the player is busy; skip it this round.
     }
   }
-  const np = found.find((f) => f.state === 'playing') ?? found[0] ?? null;
-  if (!np) return null;
-  if (np.key !== artKey) await refreshArtwork(np);
-  np.artwork = artOk ? `/api/nowplaying/artwork?k=${encodeURIComponent(np.key)}` : null;
-  return np;
+  try {
+    // One entry per source: the playing YouTube tab, or the first one.
+    const yt = await youtubeNowPlaying();
+    if (yt[0]) found.push(yt[0]);
+  } catch {}
+  const np = (preferred && found.find((f) => f.app === preferred)) || found.find((f) => f.state === 'playing') || found[0] || null;
+  if (!np) return { np: null, all: found };
+  if (np.app !== 'YouTube') {
+    if (np.key !== artKey) await refreshArtwork(np);
+    np.artwork = artOk ? `/api/nowplaying/artwork?k=${encodeURIComponent(np.key)}` : null;
+  }
+  return { np, all: found };
+}
+
+export async function nowPlaying(): Promise<NowPlaying | null> {
+  return (await nowPlayingAll()).np;
 }
 
 export async function playerSet(app: Player, s: { seek?: number; volume?: number; shuffle?: boolean; repeat?: 'off' | 'one' | 'all' }) {
+  if (app === 'YouTube') {
+    if (s.shuffle !== undefined || s.repeat !== undefined) throw new Error('YouTube has no shuffle or repeat to control.');
+    return youtubeSet(s);
+  }
   if (!isInstalled(app)) throw new Error(`${app} isn't installed`);
   const lines: string[] = [];
   if (s.seek !== undefined) lines.push(`set player position to ${Math.max(0, Number(s.seek)).toFixed(1)}`);
@@ -317,6 +337,7 @@ end tell`);
 }
 
 export async function playerControl(app: Player, op: 'playpause' | 'next' | 'previous') {
+  if (app === 'YouTube') return youtubeControl(op, media);
   if (!isInstalled(app)) throw new Error(`${app} isn't installed`);
   const verb = { playpause: 'playpause', next: 'next track', previous: 'previous track' }[op];
   await osa(`tell application ${q(app)} to ${verb}`);

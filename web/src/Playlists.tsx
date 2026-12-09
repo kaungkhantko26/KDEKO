@@ -40,7 +40,9 @@ export function PlaylistBrowser({ onClose, initialApp }: { onClose: () => void; 
 
 /** The playlist list itself, for the Music page and the Now Playing card's window. */
 export function PlaylistPanel({ initialApp, onPlayed = () => {} }: { initialApp?: Player; onPlayed?: () => void }) {
-  const [app, setApp] = useState<Player>(initialApp ?? ((store.get(APP_KEY) as Player) || 'Music'));
+  // Playlists exist for Music and Spotify only; a YouTube source falls back to the last choice.
+  const remembered = store.get(APP_KEY) === 'Spotify' ? 'Spotify' : 'Music';
+  const [app, setApp] = useState<Player>(initialApp === 'Music' || initialApp === 'Spotify' ? initialApp : remembered);
   const [shuffle, setShuffle] = useState(store.get(SHUFFLE_KEY) === '1');
   const choose = (a: Player) => {
     setApp(a);

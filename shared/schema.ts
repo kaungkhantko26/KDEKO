@@ -98,7 +98,8 @@ export const ProfileSchema = z.object({
 });
 export type Profile = z.infer<typeof ProfileSchema>;
 
-export const PLAYERS = ['Music', 'Spotify'] as const;
+/** Music apps KDEKO can show and control. YouTube means a YouTube tab in a browser. */
+export const PLAYERS = ['Music', 'Spotify', 'YouTube'] as const;
 export type Player = (typeof PLAYERS)[number];
 
 export const ClientMessageSchema = z.discriminatedUnion('type', [
@@ -113,6 +114,8 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('stats'), on: z.boolean() }),
   z.object({ type: z.literal('nowplaying'), on: z.boolean() }),
   z.object({ type: z.literal('player'), app: z.enum(PLAYERS), op: z.enum(['playpause', 'next', 'previous']) }),
+  /** Which source to show when several are playing (null: whichever is playing). */
+  z.object({ type: z.literal('player-prefer'), app: z.enum(PLAYERS).nullable() }),
   /** Seek, player volume, shuffle and repeat. Only these typed values ever reach AppleScript. */
   z.object({
     type: z.literal('player-set'),
@@ -200,6 +203,12 @@ export type NowPlaying = {
   repeat: 'off' | 'one' | 'all' | null;
   /** The player's own volume, 0–100. */
   volume: number | null;
+  /** YouTube: video thumbnail (an i.ytimg.com URL, loaded by the Mac app only). */
+  thumbnail?: string | null;
+  /** YouTube: which browser it's playing in. */
+  browser?: string;
+  /** YouTube without JavaScript access: title only; play state, seeking and volume unavailable. */
+  limited?: boolean;
 };
 
 export type Container = { id: string; name: string; image: string; state: string; status: string; ports: string };
@@ -224,7 +233,8 @@ export type ServerMessage =
   | { type: 'pairing-changed' }
   | { type: 'pong'; t?: number }
   | { type: 'session-changed' }
-  | { type: 'nowplaying'; np: NowPlaying | null }
+  /** `np` is the one to show (the chosen source, else whatever is playing); `all` lists every source found. */
+  | { type: 'nowplaying'; np: NowPlaying | null; all?: NowPlaying[]; preferred?: Player | null }
   // Student Mode
   | { type: 'student'; live: StudentLive }
   | { type: 'student-changed'; what: 'profiles' | 'assignments' | 'stats' }

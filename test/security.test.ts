@@ -430,6 +430,12 @@ test('music controls only accept typed values', async () => {
   assert.ok(!ok({ repeat: 'sometimes' }));
   assert.ok(!ok({ shuffle: 'true; do shell script "id"' }));
   assert.ok(!ClientMessageSchema.safeParse({ type: 'player-set', app: 'Winamp', volume: 5 }).success);
+  // YouTube is a source too, and the switcher only takes known sources (or null for automatic).
+  assert.ok(ok({ app: 'YouTube', seek: 10 }));
+  assert.ok(ClientMessageSchema.safeParse({ type: 'player', app: 'YouTube', op: 'next' }).success);
+  assert.ok(ClientMessageSchema.safeParse({ type: 'player-prefer', app: 'YouTube' }).success);
+  assert.ok(ClientMessageSchema.safeParse({ type: 'player-prefer', app: null }).success);
+  assert.ok(!ClientMessageSchema.safeParse({ type: 'player-prefer', app: 'Safari" & quit' }).success);
 });
 
 test('revoking a device ends its session and live socket', async () => {

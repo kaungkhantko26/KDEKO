@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.7
+- **Dynamic Island** for the Mac: a black pill at the top centre of the screen (around the notch on MacBooks). Collapsed, it shows the cover and level bars; on hover it expands:
+  - what's playing, with progress, previous, play/pause and next;
+  - a switcher when Music, Spotify and YouTube are all open;
+  - **Deko**, a pixel pet you can pet;
+  - lock screen and open KDEKO buttons.
+  
+  It also shows a "Welcome back" unlock animation, and an alert with **Update** when a new version is out. Turn it off in the menu bar menu (**Show Dynamic Island**).
+- **YouTube** in Safari, Chrome, Edge, Brave or Arc is now a music source (title and channel). With "Allow JavaScript from Apple Events" turned on in the browser, it also gets play state, seeking, volume and next; otherwise media keys are used.
+- The Music page can switch between sources.
+
 ## 0.1.6
 - **Music** page: a full controller for Music or Spotify on the Mac. It shows cover art and the song, and has a seek bar, previous, play/pause and next, shuffle, repeat (off, all or one; Spotify only has on or off), a volume slider for the music app, and your playlists. Works from the Mac, iPhone and iPad.
 
