@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.9
+- YouTube is detected again in Safari: a window without tabs, such as Settings or Downloads, no longer stops KDEKO from reading the others.
+- If a browser can't be read for another reason, KDEKO writes it to its log instead of hiding it.
+
 ## 0.1.8
 - macOS now keeps KDEKO's Accessibility and Automation permissions across updates: releases are signed with KDEKO's own certificate, instead of a new ad-hoc signature each time. After updating from 0.1.7, allow Accessibility once more; after that it stays.
 - Updates only install if they're signed with that same certificate.

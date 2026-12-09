@@ -4,6 +4,7 @@
 // reads play state, position and channel, and controls the video directly. Otherwise it falls back to
 // the system media keys, which browsers route to the video that last played.
 import type { NowPlaying } from '../../shared/schema.ts';
+import { log } from './db.ts';
 import { osa, q, run } from './proc.ts';
 
 /** Browsers with an AppleScript dictionary that exposes tabs. `js` is how each runs JavaScript in a tab. */
@@ -38,17 +39,20 @@ async function readBrowser(b: Browser): Promise<(NowPlaying & { url: string; js:
   const out = await osa(`set out to {}
 tell application ${q(b.app)}
   repeat with w in windows
-    repeat with t in tabs of w
-      try
-        if ${isYouTube} then
-          set r to ""
-          try
-            set r to ${b.js(READ_JS)}
-          end try
-          set end of out to (URL of t) & tab & (name of t) & tab & r
-        end if
-      end try
-    end repeat
+    -- Some windows (Settings, Downloads) have no tabs; skip them instead of failing the whole read.
+    try
+      repeat with t in tabs of w
+        try
+          if ${isYouTube} then
+            set r to ""
+            try
+              set r to ${b.js(READ_JS)}
+            end try
+            set end of out to (URL of t) & tab & (name of t) & tab & r
+          end if
+        end try
+      end repeat
+    end try
   end repeat
 end tell
 set AppleScript's text item delimiters to linefeed
@@ -87,6 +91,7 @@ return out as text`.replace('(name of t)', b.app === 'Safari' ? '(name of t)' : 
 
 /** Browsers that refused KDEKO's request to read their tabs (macOS Automation permission), from the last check. */
 export let blockedBrowsers: string[] = [];
+const lastLogged = new Map<string, number>();
 
 /** YouTube videos open in running browsers, playing ones first. */
 export async function youtubeNowPlaying(): Promise<NowPlaying[]> {
@@ -98,8 +103,13 @@ export async function youtubeNowPlaying(): Promise<NowPlaying[]> {
       for (const v of await readBrowser(b)) found.push({ ...v, _b: b });
     } catch (e) {
       // Denied in System Settings → Automation: worth telling the user, since it looks like "no video".
-      if (/Automation|-1743|not authori[sz]ed/i.test((e as Error).message)) blocked.push(b.app);
-      // Otherwise the browser is just busy; try again next poll.
+      const m = (e as Error).message;
+      if (/Automation|-1743|not authori[sz]ed/i.test(m)) blocked.push(b.app);
+      // Anything else is logged (at most every 5 minutes per browser), so it never fails silently.
+      else if (Date.now() - (lastLogged.get(b.app) ?? 0) > 5 * 60_000) {
+        lastLogged.set(b.app, Date.now());
+        log('warn', 'youtube', `Couldn't read ${b.app} tabs: ${m.split('\n')[0].slice(0, 200)}`);
+      }
     }
   }
   blockedBrowsers = blocked;
