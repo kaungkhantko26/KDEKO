@@ -85,17 +85,24 @@ return out as text`.replace('(name of t)', b.app === 'Safari' ? '(name of t)' : 
     });
 }
 
+/** Browsers that refused KDEKO's request to read their tabs (macOS Automation permission), from the last check. */
+export let blockedBrowsers: string[] = [];
+
 /** YouTube videos open in running browsers, playing ones first. */
 export async function youtubeNowPlaying(): Promise<NowPlaying[]> {
+  const blocked: string[] = [];
   const found: (NowPlaying & { url: string; js: boolean; _b: Browser })[] = [];
   for (const b of BROWSERS) {
     if (!(await running(b.proc))) continue;
     try {
       for (const v of await readBrowser(b)) found.push({ ...v, _b: b });
-    } catch {
-      // Not allowed to control this browser yet, or it's busy.
+    } catch (e) {
+      // Denied in System Settings → Automation: worth telling the user, since it looks like "no video".
+      if (/Automation|-1743|not authori[sz]ed/i.test((e as Error).message)) blocked.push(b.app);
+      // Otherwise the browser is just busy; try again next poll.
     }
   }
+  blockedBrowsers = blocked;
   found.sort((a, b) => Number(b.state === 'playing') - Number(a.state === 'playing'));
   const best = found.find((f) => f.state === 'playing') ?? found[0];
   if (best) current = { browser: best._b, url: best.url, js: best.js };

@@ -98,9 +98,9 @@ final class Updater {
     func offer(_ release: Release) {
         let alert = NSAlert()
         alert.messageText = "KDEKO \(release.version) is available"
-        let notes = release.notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        let notes = Self.plainNotes(release.notes)
         alert.informativeText = "You have \(current). Update now? KDEKO restarts afterwards and your devices reconnect automatically."
-            + (notes.isEmpty ? "" : "\n\n" + String(notes.prefix(600)))
+            + (notes.isEmpty ? "" : "\n\nWhat’s new\n" + notes)
         alert.addButton(withTitle: "Update")
         alert.addButton(withTitle: "Later")
         alert.addButton(withTitle: "Skip This Version")
@@ -110,6 +110,44 @@ final class Updater {
         case .alertThirdButtonReturn: defaults.set(release.version, forKey: "skippedVersion")
         default: break
         }
+    }
+
+    /// Release notes are Markdown; alerts show plain text. Keeps the list, drops formatting and links.
+    static func plainNotes(_ markdown: String, limit: Int = 520) -> String {
+        var lines: [String] = []
+        for raw in markdown.replacingOccurrences(of: "\r", with: "").components(separatedBy: "\n") {
+            var line = raw.trimmingCharacters(in: .whitespaces)
+            let indented = raw.hasPrefix("  ") || raw.hasPrefix("\t")
+            // GitHub's auto-generated extras and bare links aren't useful in an alert.
+            if line.localizedCaseInsensitiveContains("full changelog") || line.localizedCaseInsensitiveContains("new contributors") { continue }
+            if line.hasPrefix("http://") || line.hasPrefix("https://") { continue }
+            // Headings become plain lines; the version heading is already the alert title.
+            if line.hasPrefix("#") {
+                line = line.drop(while: { $0 == "#" }).trimmingCharacters(in: .whitespaces)
+                if line.lowercased().hasPrefix("what") && line.lowercased().contains("changed") { continue }
+            }
+            // [text](url) → text, then strip emphasis and code marks.
+            line = line.replacingOccurrences(of: #"\[([^\]]+)\]\([^)]*\)"#, with: "$1", options: .regularExpression)
+            line = line.replacingOccurrences(of: #"(\*\*|__|`)"#, with: "", options: .regularExpression)
+            line = line.replacingOccurrences(of: #"(?<![\w*])\*(?!\s)([^*]+)\*"#, with: "$1", options: .regularExpression)
+            if line.hasPrefix("- ") || line.hasPrefix("* ") {
+                line = (indented ? "   ◦ " : "• ") + line.dropFirst(2)
+            }
+            if line.isEmpty, lines.last?.isEmpty ?? true { continue }
+            lines.append(line)
+        }
+        while lines.last?.isEmpty == true { lines.removeLast() }
+        // Cut at a line boundary so the alert stays short.
+        var out = ""
+        for line in lines {
+            if out.count + line.count + 1 > limit {
+                while out.hasSuffix("\n") { out.removeLast() }
+                out += out.isEmpty ? "" : "\n…"
+                break
+            }
+            out += (out.isEmpty ? "" : "\n") + line
+        }
+        return out
     }
 
     private func inform(_ title: String, _ text: String) {
@@ -133,10 +171,12 @@ final class Updater {
         }
         busy = true
         onChange?()
-        let progress = ProgressPanel(title: "Updating KDEKO to \(release.version)…")
+        let progress = ProgressPanel(from: current, to: release.version)
         Task { @MainActor in
             do {
-                let staged = try await prepare(release) { progress.status = $0 }
+                let staged = try await prepare(release) { step, fraction, detail in progress.update(step: step, fraction: fraction, detail: detail) }
+                progress.update(step: "Restarting KDEKO…", fraction: 1)
+                try await Task.sleep(nanoseconds: 400_000_000)
                 progress.close()
                 try relaunch(replacing: dest, with: staged)
             } catch {
@@ -149,17 +189,20 @@ final class Updater {
     }
 
     /// Downloads, verifies and copies the new app to a staging folder. Returns the staged app.
-    private func prepare(_ release: Release, status: @escaping (String) -> Void) async throws -> URL {
+    private func prepare(_ release: Release, status: @escaping (String, Double?, String) -> Void) async throws -> URL {
         let work = FileManager.default.temporaryDirectory.appendingPathComponent("kdeko-update-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
 
-        status("Downloading…")
-        let (tmp, response) = try await URLSession.shared.download(from: release.dmg)
+        status("Downloading…", 0, "")
+        let (tmp, response) = try await download(release.dmg) { done, total in
+            let mb = { (b: Int64) in String(format: "%.1f", Double(b) / 1_000_000) }
+            status("Downloading…", total > 0 ? Double(done) / Double(total) : nil, total > 0 ? "\(mb(done)) of \(mb(total)) MB" : "\(mb(done)) MB")
+        }
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw message("The download failed.") }
         let dmg = work.appendingPathComponent("KDEKO.dmg")
         try FileManager.default.moveItem(at: tmp, to: dmg)
 
-        status("Verifying…")
+        status("Checking the download is genuine…", nil, "Step 2 of 3")
         if let checksumURL = release.checksum {
             let (data, _) = try await URLSession.shared.data(from: checksumURL)
             let expected = String(decoding: data, as: UTF8.self).split(separator: " ").first.map(String.init)?.lowercased() ?? ""
@@ -178,12 +221,50 @@ final class Updater {
         if let team = teamID(Bundle.main.bundlePath), teamID(newApp.path) != team {
             throw message("The new version isn't signed by the same developer.")
         }
+        // Signed with a certificate (not ad hoc): the update must meet this app's own designated requirement,
+        // i.e. the same bundle identifier and the same signing certificate. This is also what keeps
+        // macOS permissions (Accessibility, Automation) across updates.
+        if let requirement = designatedRequirement(Bundle.main.bundlePath), !requirement.hasPrefix("cdhash") {
+            do {
+                try run("/usr/bin/codesign", ["--verify", "--strict", "-R=\(requirement)", newApp.path])
+            } catch {
+                throw message("The new version isn't signed with KDEKO's certificate, so it wasn't installed.")
+            }
+        }
 
-        status("Installing…")
+        status("Installing…", nil, "Step 3 of 3")
         let staged = work.appendingPathComponent("staged/KDEKO.app")
         try FileManager.default.createDirectory(at: staged.deletingLastPathComponent(), withIntermediateDirectories: true)
         try run("/usr/bin/ditto", [newApp.path, staged.path])
         return staged
+    }
+
+    /// Downloads to a temporary file, reporting bytes received as they arrive.
+    private func download(_ url: URL, progress: @escaping (Int64, Int64) -> Void) async throws -> (URL, URLResponse) {
+        try await withCheckedThrowingContinuation { cont in
+            var observation: NSKeyValueObservation?
+            let task = URLSession.shared.downloadTask(with: url) { tmp, response, error in
+                observation?.invalidate()
+                if let error { return cont.resume(throwing: error) }
+                guard let tmp, let response else {
+                    return cont.resume(throwing: NSError(domain: "KDEKO", code: 1, userInfo: [NSLocalizedDescriptionKey: "The download failed."]))
+                }
+                // The system deletes `tmp` when this handler returns, so keep a copy.
+                let keep = FileManager.default.temporaryDirectory.appendingPathComponent("kdeko-\(UUID().uuidString).dmg")
+                do {
+                    try FileManager.default.moveItem(at: tmp, to: keep)
+                    cont.resume(returning: (keep, response))
+                } catch {
+                    cont.resume(throwing: error)
+                }
+            }
+            observation = task.progress.observe(\.completedUnitCount) { p, _ in
+                let done = task.countOfBytesReceived, total = task.countOfBytesExpectedToReceive
+                DispatchQueue.main.async { progress(done, total) }
+                _ = p
+            }
+            task.resume()
+        }
     }
 
     /// Hands off to a small script that swaps the bundles once this process exits, then reopens KDEKO.
@@ -202,6 +283,13 @@ final class Updater {
         p.arguments = ["-c", script, "kdeko-update", String(ProcessInfo.processInfo.processIdentifier), dest.path, staged.path]
         try p.run()
         NSApp.terminate(nil)
+    }
+
+    /// The app's designated requirement, e.g. `identifier "app.kdeko.KDEKO" and certificate root = H"…"`.
+    private func designatedRequirement(_ path: String) -> String? {
+        let out = (try? run("/usr/bin/codesign", ["-d", "-r-", path], capture: true)) ?? ""
+        guard let line = out.split(separator: "\n").first(where: { $0.hasPrefix("designated => ") }) else { return nil }
+        return String(line.dropFirst("designated => ".count))
     }
 
     private func teamID(_ path: String) -> String? {
@@ -228,28 +316,77 @@ final class Updater {
 }
 
 /// A small floating window with a spinner while an update downloads.
+/// The window shown while an update downloads and installs: icon, versions, a real progress bar and the current step.
 final class ProgressPanel {
+    var window: NSPanel { panel }
     private let panel: NSPanel
-    private let label = NSTextField(labelWithString: "")
-    var status: String {
-        get { label.stringValue }
-        set { label.stringValue = newValue }
-    }
+    private let stepLabel = NSTextField(labelWithString: "")
+    private let detailLabel = NSTextField(labelWithString: "")
+    private let bar = NSProgressIndicator()
 
-    init(title: String) {
-        panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 340, height: 96), styleMask: [.titled], backing: .buffered, defer: false)
-        panel.title = title
-        let spinner = NSProgressIndicator()
-        spinner.style = .spinning
-        spinner.controlSize = .small
-        spinner.startAnimation(nil)
-        let stack = NSStackView(views: [spinner, label])
-        stack.spacing = 10
-        stack.edgeInsets = NSEdgeInsets(top: 20, left: 20, bottom: 20, right: 20)
+    init(from current: String, to version: String) {
+        panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 380, height: 150), styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
+        panel.titleVisibility = .hidden
+        panel.titlebarAppearsTransparent = true
+        panel.isMovableByWindowBackground = true
+        panel.title = "Updating KDEKO"
+
+        let icon = NSImageView(image: NSApp.applicationIconImage)
+        icon.translatesAutoresizingMaskIntoConstraints = false
+        icon.widthAnchor.constraint(equalToConstant: 48).isActive = true
+        icon.heightAnchor.constraint(equalToConstant: 48).isActive = true
+
+        let title = NSTextField(labelWithString: "Updating KDEKO")
+        title.font = .systemFont(ofSize: 15, weight: .semibold)
+        let versions = NSTextField(labelWithString: "\(current)  →  \(version)")
+        versions.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+        versions.textColor = .secondaryLabelColor
+        let heading = NSStackView(views: [title, versions])
+        heading.orientation = .vertical
+        heading.alignment = .leading
+        heading.spacing = 2
+        let top = NSStackView(views: [icon, heading])
+        top.spacing = 12
+
+        bar.style = .bar
+        bar.isIndeterminate = true
+        bar.controlSize = .regular
+        bar.startAnimation(nil)
+
+        stepLabel.font = .systemFont(ofSize: 12, weight: .medium)
+        detailLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+        detailLabel.textColor = .secondaryLabelColor
+        detailLabel.alignment = .right
+        let status = NSStackView(views: [stepLabel, NSView(), detailLabel])
+
+        let stack = NSStackView(views: [top, bar, status])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 12
+        stack.edgeInsets = NSEdgeInsets(top: 34, left: 24, bottom: 22, right: 24)
+        for v in [bar, status] { v.translatesAutoresizingMaskIntoConstraints = false }
         panel.contentView = stack
+        NSLayoutConstraint.activate([
+            bar.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -48),
+            status.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -48),
+        ])
         panel.center()
         panel.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    /// `fraction` nil shows an animated bar for steps without measurable progress.
+    func update(step: String, fraction: Double? = nil, detail: String = "") {
+        stepLabel.stringValue = step
+        detailLabel.stringValue = detail
+        if let fraction {
+            if bar.isIndeterminate { bar.stopAnimation(nil); bar.isIndeterminate = false; bar.minValue = 0; bar.maxValue = 1 }
+            bar.doubleValue = fraction
+        } else if !bar.isIndeterminate {
+            bar.doubleValue = 0
+            bar.isIndeterminate = true
+            bar.startAnimation(nil)
+        }
     }
 
     func close() { panel.close() }

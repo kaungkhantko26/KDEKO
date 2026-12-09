@@ -96,7 +96,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           # Both architecture jobs reach this step; whichever is first creates the release.
+          # Notes come from CHANGELOG.md, which the Mac app shows in its update window;
+          # GitHub's generated notes are only the fallback.
+          bash scripts/release-notes.sh "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
+          if [ -s "$RUNNER_TEMP/notes.md" ]; then notes=(--notes-file "$RUNNER_TEMP/notes.md"); else notes=(--generate-notes); fi
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 \
-            || gh release create "$GITHUB_REF_NAME" --title "KDEKO $GITHUB_REF_NAME" --generate-notes \
+            || gh release create "$GITHUB_REF_NAME" --title "KDEKO $GITHUB_REF_NAME" "${notes[@]}" \
             || gh release view "$GITHUB_REF_NAME" >/dev/null
           gh release upload "$GITHUB_REF_NAME" build/KDEKO-*.dmg build/KDEKO-*.dmg.sha256 --clobber

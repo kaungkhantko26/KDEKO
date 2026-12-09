@@ -29,7 +29,7 @@ npm run package:mac  # menu bar app + DMG in build/
 
 ## macOS permissions
 
-KDEKO asks for **Accessibility** the first time a button needs to press keys (brightness, shortcuts, lock, PDF and slide controls). **Settings → Permissions** shows whether it's allowed. Because KDEKO isn't signed with an Apple Developer ID, macOS may ask again after an update.
+KDEKO asks for **Accessibility** the first time a button needs to press keys (brightness, shortcuts, lock, PDF and slide controls). **Settings → Permissions** shows whether it's allowed. Since 0.1.8, releases are signed with KDEKO's own certificate, so macOS keeps this permission across updates. Coming from 0.1.7 or earlier, allow it once more.
 
 **Focus on iPhone and iPad:** make a shortcut in the Shortcuts app with the **Set Focus** action, add a **Run Shortcut** button for it, and turn on **Share across devices** in System Settings → Focus. One tap then switches Focus on every device.
 

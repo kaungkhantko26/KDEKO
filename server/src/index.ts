@@ -227,6 +227,11 @@ onAccessibilityBlocked(() => {
   log('warn', 'permissions', 'A key press was blocked: Accessibility is not allowed yet');
   requestAccessibility();
 });
+/** Opens System Settings → Privacy & Security → Automation on the Mac, to allow KDEKO to read a browser. */
+app.post('/api/host/permissions/automation', { preHandler: requireHost }, async () => {
+  execFile('open', ['x-apple.systempreferences:com.apple.preference.security?Privacy_Automation']);
+  return { ok: true };
+});
 app.post('/api/host/permissions/accessibility', { preHandler: requireHost }, async (_req, reply) => {
   if (!supervised) return reply.code(400).send({ error: 'Open KDEKO as the Mac app to request this, or allow your terminal in System Settings → Privacy & Security → Accessibility.' });
   requestAccessibility();
@@ -474,8 +479,8 @@ async function pollNowPlaying() {
   if (!watchers.length || npBusy) return;
   npBusy = true;
   try {
-    const { np, all } = await nowPlayingAll(preferredPlayer);
-    for (const c of [...clients].filter((c) => c.np)) send(c, { type: 'nowplaying', np, all, preferred: preferredPlayer });
+    const { np, all, blocked } = await nowPlayingAll(preferredPlayer);
+    for (const c of [...clients].filter((c) => c.np)) send(c, { type: 'nowplaying', np, all, preferred: preferredPlayer, blocked });
   } finally {
     npBusy = false;
   }

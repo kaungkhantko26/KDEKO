@@ -24,6 +24,8 @@ type State = {
   /** Every source found (Music, Spotify, YouTube), and the one chosen with the switcher. */
   nowPlayingAll: NowPlaying[];
   preferredPlayer: Player | null;
+  /** Browsers that block KDEKO from reading YouTube (macOS Automation permission). */
+  blockedBrowsers: string[];
   preferPlayer(app: Player | null): void;
   runs: Record<string, RunState>;
   toast: { text: string; tone: 'ok' | 'error' | 'info'; id: number } | null;
@@ -123,6 +125,7 @@ export const useStore = create<State>((set, get) => ({
   nowPlaying: null,
   nowPlayingAll: [],
   preferredPlayer: null,
+  blockedBrowsers: [],
   runs: {},
   toast: null,
   theme: storedTheme,
@@ -292,7 +295,7 @@ export const useStore = create<State>((set, get) => ({
           break;
         case 'nowplaying':
           // Re-base the position on our clock so progress animates smoothly despite clock skew.
-          set({ nowPlaying: msg.np ? { ...msg.np, at: Date.now() } : null, nowPlayingAll: msg.all ?? (msg.np ? [msg.np] : []), preferredPlayer: msg.preferred ?? null });
+          set({ nowPlaying: msg.np ? { ...msg.np, at: Date.now() } : null, nowPlayingAll: msg.all ?? (msg.np ? [msg.np] : []), preferredPlayer: msg.preferred ?? null, blockedBrowsers: msg.blocked ?? [] });
           break;
         case 'pong':
           if (msg.t !== undefined) set({ rtt: Math.round(performance.now() - msg.t) });

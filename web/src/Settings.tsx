@@ -162,7 +162,7 @@ export function Settings() {
           <SectionTitle>Permissions</SectionTitle>
           <Row
             title="Accessibility"
-            desc="Lets buttons press keys and use menus: brightness, keyboard shortcuts, lock screen, and PDF and slide controls. macOS asks once; it may ask again after an update because KDEKO isn't signed with an Apple Developer ID."
+            desc="Lets buttons press keys and use menus: brightness, keyboard shortcuts, lock screen, and PDF and slide controls. macOS asks once, and keeps it across updates."
           >
             {accessibility === true ? (
               <span className="flex items-center gap-1.5 text-sm text-[var(--c-green-fg)]">

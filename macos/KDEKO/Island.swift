@@ -32,6 +32,11 @@ final class IslandController {
             self?.layout(animated: false)
         })
         model.$banner.receive(on: RunLoop.main).sink { [weak self] _ in self?.layout(animated: true) }.store(in: &bag)
+        // Rows can appear while expanded (a notice, an update): resize to fit.
+        Publishers.Merge3(model.$blocked.map { _ in () }, model.$update.map { _ in () }, model.$track.map { $0?.duration ?? 0 }.removeDuplicates().map { _ in () })
+            .receive(on: RunLoop.main)
+            .sink { [weak self] in if self?.expanded == true { self?.layout(animated: true) } }
+            .store(in: &bag)
     }
     private var bag = Set<AnyCancellable>()
 
@@ -107,7 +112,12 @@ final class IslandController {
         let g = geometry()
         let open = expanded || model.banner != nil
         let collapsed = CGSize(width: g.hasNotch ? g.notchWidth + 96 : 210, height: g.hasNotch ? g.topInset : 30)
-        let size = open ? CGSize(width: max(collapsed.width, 470), height: (model.banner != nil && !expanded ? 84 : 186) + (g.hasNotch ? g.topInset : 8)) : collapsed
+        // Expanded height follows the rows shown: base, progress bar, notice line, update row.
+        var expandedHeight: CGFloat = 150
+        if (model.track?.duration ?? 0) > 0 { expandedHeight += 22 }
+        if !model.blocked.isEmpty || model.track?.limited == true { expandedHeight += 26 }
+        if model.update != nil { expandedHeight += 32 }
+        let size = open ? CGSize(width: max(collapsed.width, 470), height: (model.banner != nil && !expanded ? 84 : expandedHeight) + (g.hasNotch ? g.topInset : 8)) : collapsed
         let top = screen.frame.maxY - (g.hasNotch ? 0 : 4)
         let frame = NSRect(x: screen.frame.midX - size.width / 2, y: top - size.height, width: size.width, height: size.height)
         hostView?.rootView = IslandView(model: model, pet: pet, geometry: g, expanded: expanded)
@@ -291,6 +301,20 @@ struct ExpandedIsland: View {
                 Spacer()
                 IconButton(symbol: "lock.fill", size: 13, label: "Lock screen") { ScreenLock.lock() }
                 IconButton(symbol: "square.grid.2x2.fill", size: 13, label: "Open KDEKO") { model.onOpenKDEKO?() }
+            }
+
+            if !model.blocked.isEmpty {
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color(red: 1, green: 0.75, blue: 0.3))
+                    Text("Allow KDEKO to see YouTube in \(model.blocked.joined(separator: " and "))")
+                        .font(.system(size: 11, weight: .medium)).lineLimit(1)
+                    Spacer()
+                    Button("Open Settings") { model.openAutomationSettings() }.buttonStyle(PillButton(prominent: false))
+                }
+                .help("System Settings → Privacy & Security → Automation → KDEKO: turn on \(model.blocked.joined(separator: " and ")).")
+            } else if model.track?.limited == true {
+                Text("Title only: turn on “Allow JavaScript from Apple Events” in \(model.track?.browser ?? "the browser") for full control.")
+                    .font(.system(size: 10)).foregroundStyle(.white.opacity(0.45)).lineLimit(1)
             }
 
             if let v = model.update {

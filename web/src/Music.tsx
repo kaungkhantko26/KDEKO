@@ -3,7 +3,8 @@ import { useEffect, useState } from 'react';
 import type { NowPlaying } from '../../shared/schema.ts';
 import { PlaylistPanel } from './Playlists.tsx';
 import { useStore } from './store.ts';
-import { AppIcon, SectionTitle } from './ui.tsx';
+import { AppIcon, Button, SectionTitle } from './ui.tsx';
+import { api } from './api.ts';
 
 const clock = (s: number) => {
   const t = Math.max(0, Math.floor(s));
@@ -24,11 +25,34 @@ export function Music() {
       <h1 className="mb-1 text-[28px] font-bold sm:text-[36px]">Music</h1>
       <p className="mb-8 text-muted">Control Music or Spotify on your Mac from here or any paired device.</p>
       <Sources />
+      <BlockedNotice />
       {np ? <Player np={np} /> : <Idle />}
       <SectionTitle>Playlists</SectionTitle>
       <div className="pt-2">
         <PlaylistPanel initialApp={np?.app} />
       </div>
+    </div>
+  );
+}
+
+/** A browser refused to let KDEKO read its tabs, so YouTube can't show up. */
+function BlockedNotice() {
+  const blocked = useStore((s) => s.blockedBrowsers);
+  const role = useStore((s) => s.session?.role);
+  const notify = useStore((s) => s.notify);
+  if (!blocked.length) return null;
+  const names = blocked.join(' and ');
+  return (
+    <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg p-3 text-sm" style={{ background: 'var(--c-yellow-bg)' }} role="status">
+      <span className="min-w-0 flex-1">
+        <span className="font-medium">KDEKO can’t see YouTube in {names}.</span>{' '}
+        <span className="text-muted">On your Mac: System Settings → Privacy &amp; Security → Automation → KDEKO, turn on {names}.</span>
+      </span>
+      {role === 'host' && (
+        <Button size="sm" onClick={() => api('/api/host/permissions/automation', { body: {} }).catch((e) => notify((e as Error).message, 'error'))}>
+          Open Settings
+        </Button>
+      )}
     </div>
   );
 }

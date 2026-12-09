@@ -234,7 +234,7 @@ export type ServerMessage =
   | { type: 'pong'; t?: number }
   | { type: 'session-changed' }
   /** `np` is the one to show (the chosen source, else whatever is playing); `all` lists every source found. */
-  | { type: 'nowplaying'; np: NowPlaying | null; all?: NowPlaying[]; preferred?: Player | null }
+  | { type: 'nowplaying'; np: NowPlaying | null; all?: NowPlaying[]; preferred?: Player | null; blocked?: string[] }
   // Student Mode
   | { type: 'student'; live: StudentLive }
   | { type: 'student-changed'; what: 'profiles' | 'assignments' | 'stats' }

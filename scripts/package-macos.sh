@@ -65,7 +65,12 @@ fi
 
 step "Signing ($([[ $IDENTITY == - ]] && echo ad-hoc || echo "$IDENTITY"))"
 SIGN=(codesign --force --timestamp=none --sign "$IDENTITY")
-if [[ $IDENTITY != - ]]; then SIGN=(codesign --force --timestamp --options runtime --sign "$IDENTITY"); fi
+if [[ $IDENTITY != - ]]; then
+  # Apple's timestamp service is for Developer ID certificates; a self-signed certificate signs without one.
+  TS=--timestamp
+  [[ $IDENTITY == "Developer ID"* ]] || TS=--timestamp=none
+  SIGN=(codesign --force "$TS" --options runtime --sign "$IDENTITY")
+fi
 # Inside-out: nested executables first, then the bundle.
 if [[ -f "$RES/node/bin/node" ]]; then "${SIGN[@]}" --entitlements macos/entitlements.plist "$RES/node/bin/node"; fi
 "${SIGN[@]}" "$RES/bin/kdeko-mediakey" "$RES/bin/kdeko-appicon" "$RES/bin/kdeko-apps"

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.8
+- macOS now keeps KDEKO's Accessibility and Automation permissions across updates: releases are signed with KDEKO's own certificate, instead of a new ad-hoc signature each time. After updating from 0.1.7, allow Accessibility once more; after that it stays.
+- Updates only install if they're signed with that same certificate.
+- The update window shows a tidy "What's new" list. The "Updating KDEKO" window has the app icon, the two versions, a real download progress bar and the current step.
+- If Safari or Chrome blocks KDEKO from reading YouTube, the Dynamic Island and the Music page say so, with an Open Settings button.
+
 ## 0.1.7
 - **Dynamic Island** for the Mac: a black pill at the top centre of the screen (around the notch on MacBooks). Collapsed, it shows the cover and level bars; on hover it expands:
   - what's playing, with progress, previous, play/pause and next;

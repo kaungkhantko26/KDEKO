@@ -1,6 +1,6 @@
 // Installed applications (for the app picker and real app icons) and Now Playing for Music / Spotify.
 import { media } from './actions.ts';
-import { youtubeControl, youtubeNowPlaying, youtubeSet } from './youtube.ts';
+import { blockedBrowsers, youtubeControl, youtubeNowPlaying, youtubeSet } from './youtube.ts';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -286,7 +286,7 @@ async function readPlayer(app: 'Music' | 'Spotify'): Promise<NowPlaying | null> 
  * What's playing in Music, Spotify or a YouTube tab. Shows the preferred source when it's open,
  * otherwise whichever is playing. Only asks apps that are running.
  */
-export async function nowPlayingAll(preferred: Player | null = null): Promise<{ np: NowPlaying | null; all: NowPlaying[] }> {
+export async function nowPlayingAll(preferred: Player | null = null): Promise<{ np: NowPlaying | null; all: NowPlaying[]; blocked: string[] }> {
   const players: ('Music' | 'Spotify')[] = [];
   for (const app of ['Spotify', 'Music'] as const) if (isInstalled(app) && (await running(app))) players.push(app);
   const found: NowPlaying[] = [];
@@ -304,12 +304,12 @@ export async function nowPlayingAll(preferred: Player | null = null): Promise<{ 
     if (yt[0]) found.push(yt[0]);
   } catch {}
   const np = (preferred && found.find((f) => f.app === preferred)) || found.find((f) => f.state === 'playing') || found[0] || null;
-  if (!np) return { np: null, all: found };
+  if (!np) return { np: null, all: found, blocked: blockedBrowsers };
   if (np.app !== 'YouTube') {
     if (np.key !== artKey) await refreshArtwork(np);
     np.artwork = artOk ? `/api/nowplaying/artwork?k=${encodeURIComponent(np.key)}` : null;
   }
-  return { np, all: found };
+  return { np, all: found, blocked: blockedBrowsers };
 }
 
 export async function nowPlaying(): Promise<NowPlaying | null> {

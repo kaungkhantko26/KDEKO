@@ -24,6 +24,7 @@ private struct NowPlayingMessage: Decodable {
     let np: IslandTrack?
     let all: [IslandTrack]?
     let preferred: String?
+    let blocked: [String]?
 }
 
 /// Live state for the island, fed by a WebSocket to KDEKO's own server on this Mac (it's the host,
@@ -37,6 +38,8 @@ final class IslandModel: ObservableObject {
     @Published private(set) var track: IslandTrack?
     @Published private(set) var sources: [IslandTrack] = []
     @Published private(set) var preferred: String?
+    /// Browsers that refused to let KDEKO read their YouTube tabs (macOS Automation permission).
+    @Published private(set) var blocked: [String] = []
     /// When `track` was received, so progress can advance locally between updates.
     @Published private(set) var receivedAt = Date()
     @Published private(set) var artwork: NSImage?
@@ -105,6 +108,7 @@ final class IslandModel: ObservableObject {
             self.track = msg.np
             self.sources = msg.all ?? (msg.np.map { [$0] } ?? [])
             self.preferred = msg.preferred
+            self.blocked = msg.blocked ?? []
             self.receivedAt = Date()
             self.loadArtwork(for: msg.np)
         }
@@ -124,6 +128,11 @@ final class IslandModel: ObservableObject {
 
     func choose(source app: String?) {
         send(["type": "player-prefer", "app": app as Any])
+    }
+
+    /// Opens the Automation list in System Settings, where KDEKO can be allowed to read each browser.
+    func openAutomationSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation") { NSWorkspace.shared.open(url) }
     }
 
     // MARK: Artwork
